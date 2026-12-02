@@ -1,12 +1,12 @@
 /**
  * Contact — write on the last page.
  *
- * The journal's last page, torn out (.letter: the form itself), on the desk
- * beside the coin's seat (.contact__seat; the stage draws the coin over
- * .contact__coin, its stand-in, wherever that is). Sealed, a copy of the page
- * folds in half over it (.contact__sheet), the envelope comes up round it
- * (.contact__env-back, -front, .contact__flap) and flies off; .contact__sent
- * takes its place.
+ * A few short questions, one to a card (.ask: .ask__card, the question on it
+ * now), then the letter they make, the journal's last page torn out (.letter),
+ * to read over. Sent, a copy of the page folds in three over it
+ * (.post__sheet), the envelope comes up round it (.post__env-back, -front,
+ * .post__flap), their seal is pressed into it in gold (.post__seal), and it
+ * flies off; the card shrinks to the note that it went (.done).
  *
  * The paper is paper by day and by night: its ink and its accent are its own
  * (the day's), whatever the page round it is doing.
@@ -34,18 +34,16 @@
   min-height: 100svh;
   /* Clear of the site's header, fixed over it (components/header: its row, 52px, and the 22px under it). */
   padding: calc(clamp(24px, 4vh, 48px) + 74px) var(--frame-inset) clamp(18px, 3vh, 30px);
-  background: var(--ground);
+  /* Stands in the page's one lit wall (global.css body::before). */
 }
 
-/* The time where Saad is, by the ways to reach him. */
-.contact__time { margin: 18px 0 0; color: var(--ink-2); font-size: 13px; letter-spacing: .02em; }
-.contact__time span { color: var(--ink); font-variant-numeric: tabular-nums; }
 
 .contact__body {
   display: grid;
   grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
   column-gap: clamp(28px, 5vw, 96px);
-  align-items: center;
+  /* Top-aligned: the letter grows downward as it is written, and nothing beside it moves. */
+  align-items: start;
   padding: clamp(28px, 6vh, 72px) 0;
 }
 
@@ -53,61 +51,104 @@
 
 .contact__title { margin: 0; color: var(--ink); font: 400 clamp(46px, 5.6vw, 104px)/.98 var(--font-editorial); letter-spacing: -.03em; max-width: 9ch; }
 .contact__lede { max-width: 38ch; margin: clamp(18px, 3vh, 28px) 0 0; color: var(--ink-2); font-size: clamp(15px, 1.15vw, 18px); line-height: 1.6; }
-.contact__direct { margin-top: clamp(32px, 6vh, 64px); padding-top: 18px; border-top: 1px solid var(--rule); max-width: 38ch; }
-.contact__label { margin: 0 0 10px; color: var(--ink-3); font-size: var(--step-label); font-weight: 600; letter-spacing: var(--tracking-label); text-transform: uppercase; }
-.contact__address { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 16px; }
-.contact__address a { color: var(--ink); font: 400 clamp(20px, 1.7vw, 28px)/1.2 var(--font-editorial); text-decoration: none; border-bottom: 1px solid var(--rule); transition: color .3s ease, border-color .3s ease; }
-.contact__address a:hover { color: var(--accent); border-color: var(--accent); }
-.contact__copy { padding: 4px 10px; border: 1px solid var(--rule); border-radius: 999px; background: none; color: var(--ink-2); font: 500 12px var(--font-body); cursor: pointer; transition: color .3s ease, border-color .3s ease; }
-.contact__copy:hover { color: var(--accent); border-color: var(--accent); }
-.contact__label--links { margin-top: 26px; }
-.contact__links { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 0; padding: 0; list-style: none; }
-.contact__links a { color: var(--ink-2); font-size: 14px; text-decoration: none; transition: color .3s ease; }
-.contact__links a:hover { color: var(--accent); }
 
-/* ----- the desk: the page, and the coin's seat beside it ----------------- */
+/* ----- the form: one question at a time, on a card ---------------------- */
 
-.contact__desk {
-  display: grid;
-  grid-template-columns: minmax(0, 560px) auto;
-  justify-content: center;
-  align-items: end;
-  column-gap: clamp(16px, 2.4vw, 40px);
-}
-.contact__page { position: relative; rotate: -.8deg; }
+.contact__desk { display: block; min-width: 0; }
+.contact__page { position: relative; width: 100%; max-width: 640px; margin-inline: auto; }
 .contact__form { margin: 0; }
-.contact:not([data-phase="write"]) .contact__form { visibility: hidden; }
-.contact__send { display: flex; justify-content: flex-end; margin-top: 18px; }
-.contact__send .ring-btn { --ring-size: 48px; font-size: 14px; font-weight: 500; }
 
-.contact__rest { display: flex; flex-direction: column; align-items: center; gap: 10px; padding-bottom: 92px; }
-.contact__seat {
-  position: relative;
-  width: var(--coin-d);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  /* The seat pressed into the desk: a shallow ring, darker inside. */
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, .28), 0 1px 0 color-mix(in srgb, var(--ink) 8%, transparent);
-  background: color-mix(in srgb, var(--ground-edge) 60%, var(--ground));
+.ask {
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: clamp(26px, 4vh, 44px);
+  min-height: clamp(440px, 56vh, 560px);
+  padding: clamp(20px, 2.6vh, 28px) 0;
+  /* No box: the form is set like a page of the journal, between two rules. */
+  border-block: 1px solid var(--rule);
 }
-/* The stand-in the stage draws the coin over: the size of the coin, taken in the hand. */
-.contact__coin {
-  position: absolute;
-  inset: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  cursor: grab;
-  touch-action: none;
-  -webkit-tap-highlight-color: transparent;
+
+/* How far along: the count, written out, and a hairline that fills. */
+.ask__head { display: flex; align-items: center; gap: 18px; color: var(--ink-3); font-size: var(--step-label); font-weight: 600; letter-spacing: var(--tracking-label); text-transform: uppercase; }
+.ask__count { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ask__count b { color: var(--ink); font-weight: 600; }
+.ask__bar { position: relative; flex: 1; height: 1px; background: var(--rule); }
+.ask__bar span { position: absolute; inset: 0; background: var(--ink); transform-origin: 0 50%; transform: scaleX(var(--p, 0)); transition: transform .9s var(--arrive); }
+.ask__step { white-space: nowrap; }
+
+/* The question on the card: rises in from below going on, drops in from above going back, out of a blur. */
+.ask__card { --d: 1; align-self: center; min-width: 0; animation: ask-in .8s var(--arrive) both; }
+.ask__card[data-dir="-1"] { --d: -1; }
+@keyframes ask-in { from { opacity: 0; translate: 0 calc(var(--d) * 28px); filter: blur(8px); } }
+.ask__card > * { animation: ask-in .8s var(--arrive) both; }
+.ask__card > :nth-child(2) { animation-delay: .08s; }
+.ask__card > :nth-child(3) { animation-delay: .16s; }
+
+.ask__q { display: block; margin: 0 0 clamp(20px, 3vh, 30px); color: var(--ink); font: 400 clamp(30px, 3.1vw, 50px)/1.04 var(--font-editorial); letter-spacing: -.025em; max-width: 16ch; }
+.ask__sub { margin: -12px 0 22px; max-width: 46ch; color: var(--ink-2); font-size: 15px; line-height: 1.6; }
+
+/* A line to write on: it draws in, in the accent, as it takes the cursor. */
+.ask__input {
+  display: block; width: 100%; padding: 6px 0 12px; border: 0; border-radius: 0; outline: none;
+  background: linear-gradient(var(--accent), var(--accent)) 0 100% / 0 2px no-repeat, linear-gradient(var(--rule), var(--rule)) 0 100% / 100% 1px no-repeat;
+  color: var(--ink); font: 400 clamp(24px, 2.3vw, 34px)/1.25 var(--font-editorial); letter-spacing: -.01em;
+  transition: background-size .6s var(--arrive);
 }
-.contact__coin:active { cursor: grabbing; }
-.contact__coin:disabled { cursor: default; }
-.contact__coin:focus-visible { outline: 2px solid var(--accent); outline-offset: 6px; }
-/* The note to the reader: drag it there, the arrow drawn toward the ring. */
-/* What to do with the coin: a hint chip over its seat. */
-.contact__nudge { margin-bottom: 4px; }
+.ask__input:focus { background-size: 100% 2px, 100% 1px; }
+.ask__input::placeholder { color: var(--ink-3); opacity: .55; }
+.ask__input--area { min-height: 150px; resize: none; font: 400 clamp(16px, 1.2vw, 18px)/1.65 var(--font-body); letter-spacing: 0; }
+.ask__input[aria-invalid="true"] { background-size: 100% 2px, 100% 1px; }
+.ask__note { margin: 12px 0 0; color: var(--accent); font-size: 13px; animation: ask-in .4s var(--arrive) both; }
+
+/* The projects: a numbered list, set in the editorial face between hairlines, like a contents page. */
+.ask__choices { display: grid; border-top: 1px solid var(--rule); }
+.ask__choice {
+  position: relative; display: grid; grid-template-columns: 3ch minmax(0, 1fr) auto; align-items: baseline; gap: 18px;
+  padding: clamp(14px, 2vh, 18px) 0; border-bottom: 1px solid var(--rule); cursor: pointer;
+  transition: padding .5s var(--arrive);
+}
+.ask__choice input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.ask__choice:has(input:focus-visible) { outline: 1.5px solid var(--ink); outline-offset: 4px; }
+.ask__choice-n { color: var(--ink-3); font-size: 12px; font-weight: 600; letter-spacing: .08em; font-variant-numeric: tabular-nums; transition: color .3s ease; }
+.ask__choice-label { color: var(--ink-2); font: 400 clamp(20px, 1.8vw, 27px)/1.2 var(--font-editorial); letter-spacing: -.01em; transition: color .3s ease, translate .5s var(--arrive); }
+.ask__choice-label::first-letter { text-transform: uppercase; }
+/* The mark: an empty ring, filled when it is the one. */
+.ask__choice-mark { width: 14px; height: 14px; border: 1px solid var(--ink-3); border-radius: 50%; align-self: center; transition: background-color .3s ease, border-color .3s ease, scale .4s var(--arrive); }
+.ask__choice:hover .ask__choice-label { color: var(--ink); translate: 6px 0; }
+.ask__choice[data-on="true"] .ask__choice-label { color: var(--ink); }
+.ask__choice[data-on="true"] .ask__choice-n { color: var(--accent); }
+.ask__choice[data-on="true"] .ask__choice-mark { border-color: var(--accent); background: var(--accent); scale: 1.1; }
+
+/* The budget: what that project usually comes to, then the figure, set large, slid to. */
+.ask__price { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 18px; margin: 0 0 clamp(14px, 2vh, 20px); padding-bottom: 12px; border-bottom: 1px solid var(--rule); color: var(--ink-2); font-size: 15px; }
+.ask__price-what::first-letter { text-transform: uppercase; }
+.ask__price-range { color: var(--ink); font-variant-numeric: tabular-nums; }
+.ask__change { margin-left: 6px; padding: 0; border: 0; background: none; color: var(--ink-3); font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; transition: color .3s ease; }
+.ask__change:hover { color: var(--ink); }
+.ask__figure { display: block; margin-bottom: 10px; color: var(--ink); font: 400 clamp(56px, 6.4vw, 100px)/1 var(--font-editorial); letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+.ask__range { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 30px; margin: 0; background: linear-gradient(to right, var(--ink) calc(var(--at) * 100%), var(--rule) 0) center / 100% 1px no-repeat; cursor: pointer; }
+.ask__range::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border: 1px solid var(--ink); border-radius: 50%; background: var(--ground); transition: scale .3s ease; }
+.ask__range::-moz-range-thumb { width: 18px; height: 18px; border: 1px solid var(--ink); border-radius: 50%; background: var(--ground); }
+.ask__range:active::-webkit-slider-thumb { scale: 1.2; }
+.ask__range:focus-visible { outline: none; }
+.ask__range:focus-visible::-webkit-slider-thumb { outline: 1.5px solid var(--ink); outline-offset: 3px; }
+.ask__scale { display: flex; justify-content: space-between; margin-top: 4px; color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* The letter they made, to read over: the journal's torn page, set a little smaller on the card. */
+.ask__letter .letter, .contact__post .letter { font-size: clamp(16px, 1.25vw, 19px); padding-top: 38px; padding-bottom: 24px; }
+
+.ask__foot { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.ask__foot .ring-btn { --ring-size: 48px; margin-left: auto; font-size: 14px; font-weight: 500; }
+.ask__back { padding: 6px 0; border: 0; background: none; color: var(--ink-2); font: 500 14px var(--font-body); cursor: pointer; transition: color .3s ease, translate .4s var(--arrive); }
+.ask__back:hover { color: var(--accent); translate: -3px 0; }
+.ask__hint { color: var(--ink-3); font-size: 12px; }
+.ask__hint kbd { padding: 2px 7px; border: 1px solid var(--rule); border-radius: 6px; font: 500 11px var(--font-body); color: var(--ink-2); }
+
+/* Sending: the letter's place is taken by its folding copy, and the rest of the card falls quiet. */
+.contact:not([data-phase="write"]) .ask__letter { visibility: hidden; }
+.contact:not([data-phase="write"]) .ask__head,
+.contact:not([data-phase="write"]) .ask__foot,
+.contact:not([data-phase="write"]) .ask__q,
+.contact:not([data-phase="write"]) .ask__sub { opacity: 0; transition: opacity .4s ease; }
+@media (prefers-reduced-motion: reduce) { .ask__card, .ask__card > *, .ask__note { animation: none; } }
 
 /* ----- the letter -------------------------------------------------------- */
 
@@ -246,76 +287,85 @@
 .letter__seal[data-hot="true"] { scale: 1.1; }
 .letter__seal[data-hot="true"] svg { fill: color-mix(in srgb, var(--paper-accent) 14%, transparent); stroke: var(--paper-accent); }
 
-/* ----- the seal: the page folded into the envelope ----------------------- */
+/* ----- sending: folded in three, into the envelope, sealed, and off ------- */
 
-.contact__post { position: absolute; top: 0; left: 0; right: 0; height: var(--letter-h, 100%); perspective: 1600px; pointer-events: none; }
-.contact__sheet { position: absolute; inset: 0; z-index: 2; transform-style: preserve-3d; }
-.contact__half { position: absolute; left: 0; right: 0; height: 50%; transform-style: preserve-3d; }
-.contact__half--top { top: 0; z-index: 2; transform-origin: 50% 100%; }
-.contact__half--bottom { top: 50%; }
-/* Each half a copy of the whole page, cut to its half. */
-.contact__copy-of { position: absolute; left: 0; right: 0; height: 200%; backface-visibility: hidden; }
-.contact__half--top .contact__copy-of { top: 0; clip-path: inset(0 -40px 50% -40px); }
-.contact__half--bottom .contact__copy-of { top: -100%; clip-path: inset(50% -40px -40px -40px); }
-/* The back of the paper, seen as the top half folds down over the bottom. */
-.contact__half-back { position: absolute; inset: 0; background: linear-gradient(to bottom, var(--paper-back), color-mix(in srgb, var(--paper-back) 85%, #000)); transform: rotateX(180deg); backface-visibility: hidden; }
+/* Over the letter, its own size, in its own place (Contact.jsx sets these as it starts). */
+.contact__post { position: absolute; z-index: 5; top: var(--letter-top, 0); left: var(--letter-left, 0); width: var(--letter-w, 100%); height: var(--letter-h, 100%); perspective: 1800px; pointer-events: none; }
+.post__sheet { position: absolute; inset: 0; z-index: 2; transform-style: preserve-3d; transform-origin: 50% 50%; filter: drop-shadow(0 16px 24px rgba(0, 0, 0, .25)); }
+.post__third { position: absolute; left: 0; right: 0; height: calc(100% / 3 + .5px); transform-style: preserve-3d; }
+.post__third--top { top: 0; z-index: 3; transform-origin: 50% 100%; }
+.post__third--middle { top: calc(100% / 3); z-index: 1; }
+.post__third--bottom { top: calc(200% / 3); z-index: 2; transform-origin: 50% 0; }
+/* Each third a copy of the whole page, cut to its third. */
+.post__copy { position: absolute; left: 0; right: 0; height: 300%; backface-visibility: hidden; }
+.post__third--top .post__copy { top: 0; clip-path: inset(0 -40px calc(200% / 3) -40px); }
+.post__third--middle .post__copy { top: -100%; clip-path: inset(calc(100% / 3) -40px calc(100% / 3) -40px); }
+.post__third--bottom .post__copy { top: -200%; clip-path: inset(calc(200% / 3) -40px -40px -40px); }
+/* The back of the paper, seen as a third turns over. */
+.post__back { position: absolute; inset: 0; background: linear-gradient(to bottom, var(--paper-back), color-mix(in srgb, var(--paper-back) 86%, #000)); transform: rotateX(180deg); backface-visibility: hidden; }
+.post__third--top .post__back { clip-path: inset(0 0 0 0); }
 
-/* The envelope: wine, the book's own board, round the folded page's half. */
-.contact__env-back, .contact__env-front, .contact__flap { position: absolute; left: -4%; right: -4%; }
-.contact__env-back { top: 46%; height: 62%; z-index: 1; border-radius: 3px; background: var(--book-spine); box-shadow: 0 22px 40px rgba(0, 0, 0, .3); }
-.contact__env-front { top: 46%; height: 62%; z-index: 3; width: 108%; overflow: visible; }
-.contact__pocket { stroke: rgba(0, 0, 0, .18); stroke-width: .25; vector-effect: non-scaling-stroke; }
-.contact__pocket--side { fill: var(--book-board); }
-.contact__pocket--foot { fill: color-mix(in srgb, var(--book-board) 88%, #fff); }
-.contact__flap { top: 46%; height: 32%; z-index: 0; transform-origin: 50% 0; transform: rotateX(180deg); transform-style: preserve-3d; }
-.contact__flap svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; backface-visibility: hidden; }
-.contact__flap-out path { fill: color-mix(in srgb, var(--book-board) 94%, #fff); stroke: rgba(0, 0, 0, .2); stroke-width: .3; vector-effect: non-scaling-stroke; }
-.contact__flap-in { transform: rotateX(180deg); }
-.contact__flap-in path { fill: color-mix(in srgb, var(--book-spine) 80%, #000); }
-/* The seal, pressed into the flap's tip in gold. */
-.contact__imprint { position: absolute; left: 50%; bottom: 0; width: calc(var(--coin-d) * .96); aspect-ratio: 1; translate: -50% 42%; color: var(--gold);
-  backface-visibility: hidden; opacity: 0; visibility: hidden; filter: drop-shadow(0 1px 0 rgba(255, 236, 190, .45)) drop-shadow(0 -1px 0 rgba(0, 0, 0, .35)); }
-.contact__imprint::before { content: ''; position: absolute; inset: 4%; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #8b4a5c, #5c2a3a 70%); box-shadow: 0 2px 4px rgba(0, 0, 0, .35); }
-.contact__imprint svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: currentColor; }
-.contact__imprint-ring { fill: none; stroke: currentColor; stroke-width: 1.4; }
-.contact__imprint-rim { font: 600 5.6px var(--font-body); letter-spacing: .08em; }
-.contact__imprint-initials { font: 400 30px var(--font-editorial); letter-spacing: -.02em; }
+/* The envelope, wine, the book's own board: round the middle third, a little larger than the folded letter. */
+.post__env-back, .post__env-front, .post__flap { position: absolute; left: -6%; right: -6%; top: calc(100% / 3 - 2%); height: calc(100% / 3 + 7%); }
+.post__env-back { z-index: 1; border-radius: 4px; background: var(--book-spine); box-shadow: 0 26px 44px rgba(0, 0, 0, .32); visibility: hidden; }
+.post__env-front { z-index: 4; width: 112%; overflow: visible; visibility: hidden; }
+.post__pocket { stroke: rgba(0, 0, 0, .18); stroke-width: .25; vector-effect: non-scaling-stroke; }
+.post__pocket--side { fill: var(--book-board); }
+.post__pocket--foot { fill: color-mix(in srgb, var(--book-board) 88%, #fff); }
+.post__flap { z-index: 0; height: calc((100% / 3 + 7%) * .58); transform-origin: 50% 0; transform: rotateX(180deg); transform-style: preserve-3d; visibility: hidden; }
+.post__flap svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; backface-visibility: hidden; }
+.post__flap-out path { fill: color-mix(in srgb, var(--book-board) 94%, #fff); stroke: rgba(0, 0, 0, .2); stroke-width: .3; vector-effect: non-scaling-stroke; }
+.post__flap-in { transform: rotateX(180deg); }
+.post__flap-in path { fill: color-mix(in srgb, var(--book-spine) 80%, #000); }
+.post__seal { position: absolute; left: 50%; bottom: 0; width: clamp(62px, 6vw, 84px); translate: -50% 45%; backface-visibility: hidden; opacity: 0; visibility: hidden; }
 
-/* ----- sent -------------------------------------------------------------- */
+/* Their seal: gold pressed into wine wax. */
+.seal { display: block; aspect-ratio: 1; position: relative; color: var(--gold); filter: drop-shadow(0 1px 0 rgba(255, 236, 190, .45)) drop-shadow(0 -1px 0 rgba(0, 0, 0, .35)); }
+.seal::before { content: ''; position: absolute; inset: 4%; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #8b4a5c, #5c2a3a 70%); box-shadow: 0 2px 4px rgba(0, 0, 0, .35); }
+.seal svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: currentColor; }
+.seal__ring { fill: none; stroke: currentColor; stroke-width: 1.4; }
+.seal__rim { font: 600 5.6px var(--font-body); letter-spacing: .08em; }
+.seal__initials { font: 400 30px var(--font-editorial); letter-spacing: -.02em; }
 
-.contact__sent { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 16px; padding: 0 0 0 clamp(8px, 2vw, 32px);
-  animation: contact-sent .9s var(--arrive) both; }
-@keyframes contact-sent { from { opacity: 0; translate: 0 18px; } }
-.contact__sent-title { margin: 0; color: var(--ink); font: 400 clamp(56px, 6vw, 104px)/.95 var(--font-editorial); letter-spacing: -.03em; }
-.contact__sent-text { max-width: 34ch; margin: 0; color: var(--ink-2); font-size: clamp(15px, 1.15vw, 18px); line-height: 1.6; }
-.contact__sent-text em { font-style: normal; color: var(--accent); }
-.contact__sent-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
-.contact__sent-actions .ring-btn { --ring-size: 44px; font-size: 13px; font-weight: 500; }
+/* ----- sent (or not): the card, fitted to what it says -------------------- */
 
-/* ----- the foot of the page ---------------------------------------------- */
+.contact[data-phase="sent"] .ask, .contact[data-phase="failed"] .ask { display: none; }
+.done {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: clamp(18px, 2.4vw, 32px);
+  padding: clamp(26px, 3.4vw, 44px); border: 1px solid var(--rule); border-radius: 24px;
+  background: color-mix(in srgb, var(--ground-raise) 70%, transparent);
+}
+.done--failed { grid-template-columns: minmax(0, 1fr); }
+.done__stamp { width: clamp(64px, 6vw, 88px); animation: done-stamp .7s var(--arrive) both; }
+@keyframes done-stamp { from { opacity: 0; scale: 1.6; rotate: -30deg; } }
+.done__copy { display: grid; gap: 12px; min-width: 0; }
+.done__label { margin: 0; color: var(--ink-3); font-size: var(--step-label); font-weight: 600; letter-spacing: var(--tracking-label); text-transform: uppercase; animation: done-rise .7s var(--arrive) .1s both; }
+.done__title { margin: 0; color: var(--ink); font: 400 clamp(40px, 4.4vw, 72px)/1 var(--font-editorial); letter-spacing: -.03em; }
+.done__title .w { display: inline-block; white-space: pre; animation: done-word .8s var(--arrive) both; animation-delay: calc(.18s + var(--i) * .07s); }
+@keyframes done-word { from { opacity: 0; translate: 0 .5em; rotate: 3deg; filter: blur(6px); } }
+.done__text { max-width: 40ch; margin: 0; color: var(--ink-2); font-size: clamp(15px, 1.1vw, 17px); line-height: 1.6; animation: done-rise .7s var(--arrive) .4s both; }
+.done__text em { font-style: normal; color: var(--accent); }
+.done__actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; animation: done-rise .7s var(--arrive) .5s both; }
+.done__actions .ring-btn { --ring-size: 44px; font-size: 13px; font-weight: 500; }
+@keyframes done-rise { from { opacity: 0; translate: 0 12px; } }
+@media (max-width: 600px) { .done { grid-template-columns: minmax(0, 1fr); border-radius: 18px; } }
+@media (prefers-reduced-motion: reduce) { .done *, .done__stamp { animation: none !important; } }
 
-.contact__foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 24px; padding-top: 18px; border-top: 1px solid var(--rule); color: var(--ink-3); font-size: 12px; letter-spacing: .03em; }
-.contact__foot p { margin: 0; }
-.contact__top { color: var(--ink-2); text-decoration: none; transition: color .3s ease; }
-.contact__top:hover { color: var(--accent); }
+/* The foot of the page is its own: Footer.jsx, Footer.css. */
 
 /* ----- narrow screens ---------------------------------------------------- */
 
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   .contact__body { grid-template-columns: minmax(0, 1fr); row-gap: clamp(36px, 6vh, 56px); }
   .contact__title { max-width: 12ch; }
-  .contact__direct { margin-top: 28px; }
 }
 @media (max-width: 600px) {
   .contact { --coin-d: 64px; }
   .contact { padding-top: calc(clamp(24px, 4vh, 48px) + 60px); }
   .contact__title { font-size: clamp(40px, 12vw, 64px); }
-  /* The coin's seat under the page, beneath the ring, the note beside it pointing up at it. */
-  .contact__desk { grid-template-columns: minmax(0, 1fr); row-gap: 14px; }
-  .contact__page { rotate: -.5deg; }
-  .contact__rest { flex-direction: row; justify-content: flex-end; padding: 0 6px 0 0; gap: 12px; }
-  .contact__nudge { margin: 0; }
-  .contact__send { justify-content: flex-start; }
+  .ask { min-height: 0; }
+  .ask__choice { gap: 12px; }
+  .ask__hint { display: none; }
   .letter { padding: 40px 18px 24px 46px; font-size: 18px; }
   .letter__margin { left: 32px; }
   .letter__kind { padding: 4px 8px; font-size: .74em; }
@@ -323,5 +373,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .letter__circle { transition-duration: .01s; }
-  .contact__sent { animation-duration: .01s; }
 }
+

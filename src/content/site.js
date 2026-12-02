@@ -23,9 +23,18 @@ export const PERSON = {
   links: [
     { label: 'LinkedIn', href: 'https://www.linkedin.com/in/saad-azieiz/' },
     { label: 'GitHub', href: 'https://github.com/saad-azez' },
-    { label: 'X', href: '' },
+    { label: 'X', href: 'https://x.com/saad__azieiz' },
     { label: 'Instagram', href: '' },
     { label: 'Facebook', href: '' },
+  ],
+  /**
+   * Where to hire Saad, for the footer's credits. Optional, as `links` are:
+   * leave a string empty to hide that one.
+   */
+  hire: [
+    { label: 'Fiverr', href: 'https://www.fiverr.com/s/DmQ4AxN' },
+    { label: 'Upwork', href: '' },
+    { label: 'Contra', href: 'https://contra.com/saadaziz' },
   ],
 };
 
@@ -248,16 +257,16 @@ export const ABOUT = {
     },
     lede: 'I’m Saad, a software engineer who fell for 3D. I model the scene and write the code that ships it, so nothing gets lost between the artist and the developer.',
     /**
-     * The coin's two sides, under it as each comes up: his face in code, and his
-     * face in polygons (DotStage: the engineer, the artist).
+     * The coin's two sides, under it as each comes up: the same photograph of him
+     * on both, so the words say what each side does (DotStage: the engineer, the artist).
      */
     sides: {
-      engineer: { label: 'Side A', title: 'The engineer', text: 'This side is code: every mark on it is a character. Five years of React, Angular and TypeScript.' },
-      artist: { label: 'Side B', title: 'The 3D artist', text: 'This side is a model: every facet is a polygon. Blender and Spline, scene after scene.' },
+      engineer: { label: 'Side A', title: 'The engineer', text: 'Same face, first craft: I write the code that ships it. Five years of React, Angular and TypeScript.' },
+      artist: { label: 'Side B', title: 'The 3D artist', text: 'Flip it and it’s still me, now building the scene in 3D. Blender and Spline, scene after scene.' },
     },
     /** What can be done with the coin (with a mouse, and on a touch screen). */
-    hint: 'Drag to flip',
-    hintTouch: 'Tap or drag to flip',
+    hint: 'Tap to flip',
+    ringHint: 'Drag to read reviews',
   },
   line: {
     title: ['Five', 'years,', 'five stops.'],
@@ -289,26 +298,29 @@ export const ABOUT = {
     kicker: 'How a project runs',
     title: ['From the model', 'to the code.'],
     coin: {
-      says: [['First', 'I listen'], ['Next', 'I model'], ['Then', 'I build'], ['Last', 'I finish']],
-      mine: ['My', 'process'], yours: ['Your', 'idea'],
+      // Two short lines each (the longest line sets the size of them all, so none much past a dozen letters): the step's
+      // name, then what it is for. Then that it is all one person's work, and last, as the coin is whole again,
+      // the reader's idea made whole.
+      says: [['Listen', 'to your idea'], ['Model', 'it in 3D'], ['Build', 'your website'], ['Finish', 'and launch']],
+      mine: ['One person', 'every step'], yours: ['Your idea', 'made whole'],
     },
-    heart: 'Saadi',
+    heart: 'Your idea',
     lines: ['Here’s how I work.', 'It starts with your idea.', 'I find where it comes apart.', 'Every part, made by hand.', 'Then I bring it all back in.', 'Nothing left loose.'],
     steps: [
       {
-        id: 'listen', title: 'Listen', parts: ['Brief', 'References'],
+        id: 'listen', title: 'Listen', parts: ['Your vision', 'Clear plan'],
         text: 'A short brief, a few references, and the right questions, until I can see what you’re picturing.',
       },
       {
-        id: 'model', title: 'Model', parts: ['Shapes', 'Light'],
+        id: 'model', title: 'Model', parts: ['Custom 3D', 'Wow factor'],
         text: 'I model it myself in Blender or Spline, built for the browser from the first vertex: light enough to load fast, detailed enough to hold attention.',
       },
       {
-        id: 'build', title: 'Build', parts: ['Motion', 'Code'],
+        id: 'build', title: 'Build', parts: ['Fast', 'Alive'],
         text: 'Then I wire the scene into your site, in Webflow, Framer or custom code, so it moves with the scroll and answers the pointer.',
       },
       {
-        id: 'finish', title: 'Finish', parts: ['Phones', 'Handover'],
+        id: 'finish', title: 'Finish', parts: ['Mobile', 'Yours'],
         text: 'The last ten percent is where it shows: the details, the phones, the load times, and a handover your team can actually use.',
       },
     ],
@@ -359,13 +371,20 @@ export const CONTACT = {
   index: '03',
   label: 'Contact',
   title: 'Write on the last page.',
-  lede: 'Every page before this one went live. Tell me about yours, seal it with the coin, and the letter comes straight to me.',
+  lede: 'Every page before this one went live. Tell me about yours in a few short answers, and the letter comes straight to me.',
   lead: 'and I’m looking for',
+  /** Each project with the budget it usually takes: the slider's range, step and starting figure follow the one picked. */
   kinds: [
-    { label: 'a 3D website, built in Webflow', short: '3D website, Webflow' },
-    { label: 'a 3D website, built in Framer', short: '3D website, Framer' },
-    { label: 'a custom-coded 3D website', short: '3D website, custom code' },
-    { label: 'a 3D scene alone, in Blender or Spline', short: '3D scene, Blender or Spline' },
+    { label: 'a 3D website, built in Webflow', short: '3D website, Webflow', budget: { min: 2000, max: 10000, step: 250, typical: 5000 } },
+    { label: 'a 3D website, built in Framer', short: '3D website, Framer', budget: { min: 1500, max: 8000, step: 250, typical: 3500 } },
+    { label: 'a custom-coded 3D website', short: '3D website, custom code', budget: { min: 4000, max: 10000, step: 250, typical: 7000 } },
+    { label: 'a 3D scene alone, in Blender or Spline', short: '3D scene, Blender or Spline', budget: { min: 500, max: 5000, step: 100, typical: 1500 } },
+  ],
+  /** When they'd like it: tickets on the desk. */
+  timelines: [
+    { label: 'As soon as possible', short: 'ASAP' },
+    { label: 'In a month or two', short: '1–2 months' },
+    { label: 'Whenever it’s right', short: 'Flexible' },
   ],
   budget: { lead: 'with a budget of around', min: 1000, max: 10000, step: 500 },
   nudge: 'drag the coin onto the seal',
@@ -374,7 +393,7 @@ export const CONTACT = {
   direct: 'Rather write it yourself?',
   elsewhere: 'Elsewhere',
   form: 'Letter',
-  fields: { name: 'Name', email: 'Email', kind: 'Project', budget: 'Budget', idea: 'Message' },
+  fields: { name: 'Name', email: 'Email', kind: 'Project', budget: 'Budget', when: 'Timeline', idea: 'Message' },
   sent: {
     title: 'Sealed and sent.',
     text: 'Your letter is with me now. I’ll write back to',
@@ -384,4 +403,29 @@ export const CONTACT = {
     text: 'The letter couldn’t be sent just now. Try once more, or send it to me by email: it’s all written out for you.',
   },
   credit: 'Designed, modelled and built by me.',
+};
+
+/**
+ * The sections, in the order they come down the page: the clock in the header
+ * names them in this order (and steps to the next one after a click), and the
+ * footer lists them. `id` is the section's element id (lib/sectionLink.js).
+ * Add a section to the page, add it here, in its place.
+ */
+export const SECTIONS = [
+  { label: 'Work', id: 'work' },
+  { label: 'About', id: 'about' },
+  { label: 'Process', id: 'process' },
+  { label: 'Contact', id: 'contact' },
+];
+
+/**
+ * The foot of the page, set as the credits at the foot of a film poster: the
+ * hat over it all, a line under its brim on either side, then every way to find
+ * Saad as one billing block (small stacked roles, big names), then the last line.
+ */
+export const FOOTER = {
+  invite: { label: 'The next page', text: 'is yours to write.' },
+  billing: { hire: ['hire', 'me on'], follow: ['follow', 'me on'], source: ['the', 'source'], pages: ['the', 'pages'], write: ['or', 'write'] },
+  pages: SECTIONS,
+  top: 'Back to the top',
 };

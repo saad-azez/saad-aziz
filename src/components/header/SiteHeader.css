@@ -25,6 +25,8 @@
 .site-header .hero__top { pointer-events: auto; }
 /* The call to action keeps the far column: the middle one is left to the clock's layer above it. */
 .site-header .hero__nav { grid-column: -2; }
+.site-header__cv { align-self: center; color: var(--ink-2); text-decoration: none; font-size: 12px; transition: color .2s ease; }
+.site-header__cv:hover, .site-header__cv:focus-visible { color: var(--accent); }
 .site-header__sentinel { position: absolute; top: 8px; left: 0; width: 1px; height: 1px; }
 
 .site-clock {

@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
-import { LITE } from '../../lib/device.js';
+import { LITE, softwareGL } from '../../lib/device.js';
 import { hubPoint } from '../lamp/lampGeometry.js';
 import {
   PAGE_VERTEX, PAGE_FRAGMENT,
   COVER_VERTEX, COVER_FRAGMENT,
   HINGE_VERTEX, HINGE_FRAGMENT,
 } from './bookShaders.js';
+import { clamp } from '../../lib/math.js';
 
 /**
  * THE BOOK: the projects as the leaves of one hardback, hinged on a horizontal
@@ -66,12 +67,14 @@ export const VIEW = { pitch: .16, yaw: .56, roll: 0 };
 
 const D = Math.PI / 180;
 const TAU = Math.PI * 2;
-const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 const smoother = t => { const x = clamp(t); return x ** 3 * (x * (x * 6 - 15) + 10); };
 const mod = (a, n) => ((a % n) + n) % n;
 const wrapPi = a => a - TAU * Math.round(a / TAU);
 
 /** The book's make, in page lengths (a page's reach out from the spine, L). */
+/** How far off the front cover's outside a point on it (coverPoint) stands: the coin lies this far off the board. */
+export const COVER_LIFT = .002;
+
 export const BOOK = {
   /** A page: one sheet of thin paper. */
   paper: .0028,
@@ -501,7 +504,8 @@ function coverGeometry() {
   s.lineTo(x0 + bevel, h - bevel);
   s.closePath();
   const base = new THREE.ExtrudeGeometry(s, { depth: thickness - 2 * bevel, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 5, curveSegments: 10 });
-  const geometry = new TessellateModifier(.09, 7).modify(base);
+  // (Coarser where the CPU draws every triangle: lib/device softwareGL.)
+  const geometry = new TessellateModifier(softwareGL() ? .18 : .09, 7).modify(base);
   base.dispose();
   geometry.rotateX(-Math.PI / 2);
   geometry.translate(0, bevel, 0);
@@ -914,9 +918,9 @@ export default class Book {
     const x = u * across - lip, z = v * 2 * half - half;
     this.group.updateMatrixWorld(true);
     const mesh = this.covers[1];
-    centre.set(x, thickness + .002 + this.bow.value * Math.max(0, x) ** 2, z).applyMatrix4(mesh.matrixWorld);
+    centre.set(x, thickness + COVER_LIFT + this.bow.value * Math.max(0, x) ** 2, z).applyMatrix4(mesh.matrixWorld);
     const ex = x + r * across;
-    edge.set(ex, thickness + .002 + this.bow.value * Math.max(0, ex) ** 2, z).applyMatrix4(mesh.matrixWorld);
+    edge.set(ex, thickness + COVER_LIFT + this.bow.value * Math.max(0, ex) ** 2, z).applyMatrix4(mesh.matrixWorld);
   }
 
   dispose() {

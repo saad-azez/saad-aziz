@@ -1,6 +1,6 @@
+import { clamp } from '../../lib/math.js';
 // The transition is a pure function of scroll: no time-based noise or springs.
 // Reversing the wheel reconstructs exactly the same fibers in the same places.
-const clamp = value => Math.max(0, Math.min(1, value));
 const smooth = value => { const t = clamp(value); return t * t * (3 - 2 * t); };
 
 export function ropeTransition(progress, reduced = false) {

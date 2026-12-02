@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { ABOUT, PERSON } from '../../content/site.js';
 import { stage } from '../../webgl/stage/DotStage.js';
@@ -6,7 +6,6 @@ import { aboutScreens } from '../../webgl/stage/aboutTransition.js';
 import { moreTransition, MORE_SCREENS } from '../../webgl/stage/moreTransition.js';
 import { reducedMotion } from '../../brand/motion.js';
 import Words from '../ui/Words.jsx';
-import Hint from '../ui/Hint.jsx';
 import Process from '../process/Process.jsx';
 import './About.css';
 
@@ -81,13 +80,6 @@ const documentTop = element => {
 
 export default function About() {
   const rootRef = useRef(null);
-  // The running reviews on a phone only run while the about is near the screen (About.css).
-  useEffect(() => {
-    const root = rootRef.current;
-    const observer = new IntersectionObserver(([entry]) => root.toggleAttribute('data-near', entry.isIntersecting), { rootMargin: '50% 0px' });
-    observer.observe(root);
-    return () => observer.disconnect();
-  }, []);
   const pinRef = useRef(null);
   const moreRef = useRef(null);
   const [stop, setStop] = useState(0);
@@ -146,7 +138,6 @@ export default function About() {
     return () => { words.current = null; context.revert(); };
   }, []);
   const screens = aboutScreens(LINE.stops.length);
-  const touch = useMemo(() => window.matchMedia('(hover: none)').matches, []);
 
   /*
    * The coin on the card in the hand (the stage does the rest: DotStage coinGrab, coinTurn, coinLet, coinPoint,
@@ -158,6 +149,58 @@ export default function About() {
     const box = event.currentTarget.getBoundingClientRect();
     const u = (event.clientX - box.left) / box.width, v = 1 - (event.clientY - box.top) / box.height;
     return Math.hypot(u - .5, v - .5) <= .5 ? { u, v } : null;
+  };
+  /*
+   * The ring of reviews round it, in the hand (DotStage ringAt, ringGrab, ringDrag, ringLet): taken hold of by any pane
+   * worn in, dragged across, it turns, the pane under the hand going with it, and let go it runs on a little. With a
+   * mouse, over it the pointer's companion says so (CursorHint: data-cursor on the card while a pane is under the
+   * pointer), its dot sliding the way the pointer goes; over the coin, it says to tap it.
+   */
+  const ringHeld = useRef(null);
+  const ringCursor = (node, on, dir) => {
+    if (!on) {
+      if (node.dataset.cursor) { delete node.dataset.cursor; delete node.dataset.cursorIcon; delete node.dataset.cursorDir; }
+      return;
+    }
+    node.dataset.cursor = CARD.ringHint;
+    node.dataset.cursorIcon = 'drag';
+    if (dir) node.dataset.cursorDir = dir;
+  };
+  const onCoin = event => event.target instanceof Element && event.target.closest('.about__spot--card');
+  const ringHand = {
+    onPointerDown: event => {
+      if (event.button > 0 || onCoin(event) || !stage.ringAt(event.clientX, event.clientY)) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      ringHeld.current = { id: event.pointerId, lx: event.clientX, lt: performance.now(), v: 0 };
+      event.currentTarget.dataset.ringHeld = 'true';
+      stage.ringGrab();
+    },
+    onPointerMove: event => {
+      const node = event.currentTarget, held = ringHeld.current;
+      if (held && held.id === event.pointerId) {
+        const now = performance.now(), dx = event.clientX - held.lx;
+        held.v += (dx / Math.max(8, now - held.lt) * 1000 - held.v) * .4;
+        held.lx = event.clientX; held.lt = now;
+        stage.ringDrag(dx);
+        ringCursor(node, true, Math.abs(dx) > .5 ? (dx < 0 ? 'left' : 'right') : null);
+        return;
+      }
+      if (event.pointerType === 'touch') return;
+      const over = !onCoin(event) && stage.ringAt(event.clientX, event.clientY);
+      const dir = Math.abs(event.movementX) > 1 ? (event.movementX < 0 ? 'left' : 'right') : null;
+      ringCursor(node, over, dir);
+      // (Resting on a review, the ring's own slow turn eases to a stop, to read it.)
+      stage.ringPoint(over);
+    },
+    onPointerUp: event => {
+      const held = ringHeld.current;
+      if (!held || held.id !== event.pointerId) return;
+      ringHeld.current = null;
+      delete event.currentTarget.dataset.ringHeld;
+      stage.ringLet(performance.now() - held.lt > 80 ? 0 : held.v);
+    },
+    onPointerCancel: event => { ringHeld.current = null; delete event.currentTarget.dataset.ringHeld; stage.ringLet(0); },
+    onPointerLeave: event => { if (!ringHeld.current) { ringCursor(event.currentTarget, false); stage.ringPoint(false); } },
   };
   const coinHand = {
     onPointerDown: event => {
@@ -193,6 +236,9 @@ export default function About() {
     const root = rootRef.current, pin = pinRef.current;
     const onTransition = state => {
       for (const key of ['enter', 'title', 'lede', 'card', 'line']) root.style.setProperty(`--about-${key}`, state[key].toFixed(4));
+      // The card's words pop up once the ring of reviews round the coin has formed (and go before it does: About.css).
+      const pop = state.pop ? 'on' : 'off';
+      if (root.dataset.pop !== pop) root.dataset.pop = pop;
       // Each layer there only while it shows at all, and only the one on show taking the pointer.
       for (const key of ['card', 'line']) {
         const shown = state[key] > .001 ? 'on' : 'off';
@@ -206,7 +252,29 @@ export default function About() {
       wordsAt.current = state.lineIn + state.lineOut;
       words.current?.progress(wordsAt.current / 2);
     };
+    // The coin on the card and the ring of reviews round it, in the room between the title and the words under it: the
+    // ring's front reaches down below the coin (stage ringBelow, for the coin's size), so that much room is kept under
+    // it, and on a short screen the coin is made smaller until coin and ring fit with nothing touching.
+    const fitCoin = () => {
+      const card = root.querySelector('.about__card');
+      const title = card.querySelector('.about__title'), coin = card.querySelector('.about__spot--card'), under = card.querySelector('.about__side');
+      root.style.removeProperty('--coin-fit');
+      const natural = coin.offsetWidth;
+      // (Between the title's box and the words', less their margins: those are not the coin's.)
+      const margin = (node, side) => parseFloat(getComputedStyle(node)[side]) || 0;
+      const space = under.getBoundingClientRect().top - margin(under, 'marginTop') - title.getBoundingClientRect().bottom - margin(title, 'marginBottom');
+      const above = 12, clear = 16;
+      let size = natural;
+      for (let i = 0; i < 4; i++) {
+        const most = Math.floor(space - above - stage.ringBelow(size / 2) - clear);
+        if (size <= most) break;
+        size = Math.max(64, most);
+      }
+      if (size < natural) root.style.setProperty('--coin-fit', `${size}px`);
+      root.style.setProperty('--ring-room', `${Math.ceil(stage.ringBelow(size / 2) + clear)}px`);
+    };
     const measure = () => {
+      fitCoin();
       const spot = selector => {
         const box = placeIn(root.querySelector(selector), pin);
         return { x: box.x + box.w / 2, y: box.y + box.h / 2, r: box.w / 2 };
@@ -236,11 +304,15 @@ export default function About() {
         })(),
         onTransition,
         onSide: setSide,
+        // (Once the reviews are drawn, the ring's height is known: the room under the coin measured again.)
+        onRingResize: () => requestAnimationFrame(measure),
         // The reviews, for the stage's ring of glass round the coin.
         ring: { quotes: CARD.called.quotes },
       });
     };
     measure();
+    // (Again once the stage has made the ring, for the room under the coin.)
+    requestAnimationFrame(measure);
     document.fonts?.ready.then(measure);
     // The about's place on the page moves with everything above it (the journey is sized in screens).
     const observer = new ResizeObserver(measure);
@@ -301,18 +373,18 @@ export default function About() {
     <>
       <section className="about" id="about" ref={rootRef}
         style={{ height: `${100 + screens * 100}vh` }} aria-labelledby="about-title"
-        data-stop={stop} data-layer="none" data-card="on" data-line="off">
+        data-stop={stop} data-layer="none" data-card="on" data-line="off" data-pop="off">
         <div className="about__pin" ref={pinRef}>
           {/* Heads: the coin turns over to the portrait under the title (the stage draws it in .about__spot--card). */}
-          <div className="about__card about__layer" data-layer-name="card">
+          <div className="about__card about__layer" data-layer-name="card" {...ringHand}>
             <p className="about__eyebrow">{CARD.eyebrow}</p>
             <h2 className="about__title about__words" id="about-title" aria-label={CARD.title.join(' ')}>
               {lede(CARD.title[0])} <em>{lede(CARD.title[1], CARD.title[0].split(' ').length)}</em>
             </h2>
             <div className="about__coin">
               {/* The coin is the reader's to play with here: dragged or tapped, it turns over between his two sides
-                  (his face in code, his face in polygons); over it, a lens shows him as he is. */}
-              <div className="about__spot about__spot--card" aria-hidden="true" data-cursor="Drag to flip" data-cursor-icon="drag" {...coinHand} />
+                  (his photograph on both; the words under it say which is which). */}
+              <div className="about__spot about__spot--card" aria-hidden="true" data-cursor={CARD.hint} data-cursor-icon="tap" {...coinHand} />
               {/* The proof of the title: the reviews that call him Saadi, in a ring of glass round the coin
                   (drawn by the stage: webgl/stage/ReviewRing), the name circled in each. */}
               <ul className="about__said" aria-label={CARD.called.label}>
@@ -326,7 +398,6 @@ export default function About() {
                   </li>
                 ))}
               </ul>
-              <Hint className="about__hint" kind={touch ? 'tap' : 'drag'} on={side !== null}>{touch ? CARD.hintTouch : CARD.hint}</Hint>
             </div>
             {/* Which of his sides is up, as the coin turns. */}
             <div className="about__side" aria-live="polite">

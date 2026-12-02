@@ -38,10 +38,11 @@ export default function Journey({ reveal, animateText, onReady }) {
     const workNode = root.querySelector('.work'), rimNode = root.querySelector('.journey__lens');
     const headerBlock = root.querySelector('.work__header'), introBlock = root.querySelector('.work__intro');
     // How far the project's details have come in. Written on the project on show alone, and again when another comes round.
+    // (On each of its copies: the work sets every project twice, in the lead and in the copy beside the book, and the
+    // first found is the lead's; written there alone, the description beside the book never came in.)
     let detailsNow = '0.00000';
     const paintDetails = () => {
-      const active = root.querySelector('.work__project[data-active="true"]');
-      if (active) setStyles(active, { '--details-reveal': detailsNow });
+      root.querySelectorAll('.work__project[data-active="true"]').forEach(active => setStyles(active, { '--details-reveal': detailsNow }));
     };
     const projectsWatch = new MutationObserver(paintDetails);
     projectsWatch.observe(workNode, { subtree: true, attributes: true, attributeFilter: ['data-active'] });

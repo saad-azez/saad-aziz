@@ -1,0 +1,10 @@
+# Cache rules for a host that reads _headers (Cloudflare Pages, Netlify); others ignore this file.
+# Built files carry a content hash in their name, so they never change at the same address.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Fonts and work pictures keep their names across deploys: cached for a day, then checked again.
+/fonts/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/work/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800

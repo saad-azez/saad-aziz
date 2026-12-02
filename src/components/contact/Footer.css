@@ -1,0 +1,90 @@
+/**
+ * The foot of the page (Footer.jsx), set as the foot of a film poster.
+ *
+ * .foot__scene   the hat (FooterHat's canvas), with a line tucked under its brim on either side
+ *                (.foot__under), in the dark the band leaves there.
+ * .foot__billing every way to find Saad as one billing block: small roles stacked two words high
+ *                (.foot__role), big condensed names between them (.foot__name), centred, wrapping.
+ * .foot__last    the last line, under a rule.
+ *
+ * All of it within the page's rails.
+ */
+
+.foot { grid-column: 1 / -1; display: grid; gap: clamp(36px, 5vw, 72px); --foot: 0; }
+
+/*
+ * The reveal, off --foot (0 → 1 as the footer comes into view; Footer.jsx), in order: the straw band
+ * pours down into the hat, the lines under its brim rise word by word, the credits come in one after
+ * another, the last line settles. Words rise out of a little blur and tilt, as the work's and the
+ * about's titles do.
+ */
+.foot__words .w, .foot__credit {
+  display: inline-block; white-space: pre;
+  opacity: var(--t); transform: translateY(calc((1 - var(--t)) * .6em)) rotate(calc((1 - var(--t)) * 3deg)); filter: blur(calc((1 - var(--t)) * 6px));
+}
+.foot__credit { display: inline-flex; white-space: normal; --t: clamp(0, calc(var(--foot) * 4.4 - 2.9 - var(--c, 0) * .12), 1); }
+.foot__under .w { --t: clamp(0, calc(var(--foot) * 3 - 1.1 - var(--i) * .12), 1); }
+.foot__label, .foot__mail, .foot__role-line { opacity: clamp(0, calc(var(--foot) * 3 - 1.3), 1); }
+.foot__last { opacity: clamp(0, calc(var(--foot) * 5 - 3.8), 1); translate: 0 calc((1 - clamp(0, calc(var(--foot) * 5 - 3.8), 1)) * 12px); }
+.foot__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ----- the hat, and the lines under its brim ----------------------------- */
+
+.foot__scene { position: relative; }
+.foot__under { position: absolute; bottom: clamp(10px, 2vw, 28px); z-index: 1; max-width: min(26%, 300px); }
+.foot__under--left { left: 0; }
+.foot__under--right { right: 0; text-align: right; }
+.foot__label { margin: 0 0 8px; color: var(--ink-3); font-size: var(--step-label); font-weight: 600; letter-spacing: var(--tracking-label); text-transform: uppercase; }
+.foot__invite { margin: 0; color: var(--ink); font: 400 clamp(26px, 2.6vw, 42px)/1 var(--font-editorial); letter-spacing: -.02em; }
+.foot__mail { display: inline-block; margin-top: 12px; color: var(--ink-2); font-size: 14px; text-decoration: none; border-bottom: 1px solid var(--rule); transition: color .3s ease, border-color .3s ease; }
+.foot__mail:hover { color: var(--accent); border-color: var(--accent); }
+.foot__time { margin: 0; color: var(--ink); font: 400 clamp(26px, 2.6vw, 42px)/1 var(--font-editorial); letter-spacing: -.02em; }
+.foot__time span { font-variant-numeric: tabular-nums; }
+.foot__role-line { margin: 12px 0 0; color: var(--ink-2); font-size: 14px; }
+
+/* ----- the billing block ------------------------------------------------- */
+
+/* Two rows, centred: the places elsewhere, big; then this page's own, quieter, under them. */
+.foot__billing { display: grid; justify-items: center; gap: clamp(14px, 1.8vw, 22px); }
+.foot__row {
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
+  gap: 14px clamp(28px, 3.4vw, 56px); margin: 0; padding: 0; list-style: none;
+}
+.foot__credit { display: inline-flex; align-items: center; gap: clamp(10px, 1vw, 16px); }
+.foot__credit > a + a { margin-left: clamp(-4px, -.2vw, 0px); }
+.foot__role {
+  display: inline-flex; flex-direction: column; align-items: flex-end;
+  color: var(--ink-3); font-size: 9px; font-weight: 600; line-height: 1.1; letter-spacing: .16em; text-transform: uppercase;
+}
+.foot__name {
+  color: var(--ink); font: 700 clamp(26px, 3vw, 48px)/.9 var(--font-body);
+  letter-spacing: -.055em; text-transform: uppercase; text-decoration: none;
+  transition: color .3s ease;
+}
+.foot__name:hover, .foot__name:focus-visible { color: var(--accent); }
+.foot__row--quiet .foot__name { font-size: clamp(18px, 1.7vw, 26px); font-weight: 300; letter-spacing: -.03em; }
+
+/* ----- the last line ----------------------------------------------------- */
+
+.foot__last { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 24px; padding-top: 18px; border-top: 1px solid var(--rule); color: var(--ink-3); font-size: 12px; letter-spacing: .03em; }
+.foot__last p { margin: 0; }
+.foot__top { color: var(--ink-2); text-decoration: none; transition: color .3s ease; }
+.foot__top:hover { color: var(--accent); }
+
+/* ----- narrow screens: the lines come out from under the brim ------------ */
+
+@media (max-width: 900px) {
+  .foot__scene { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .foot__scene > canvas { grid-column: 1 / -1; }
+  .foot__under { position: static; max-width: none; }
+}
+@media (max-width: 560px) {
+  .foot__scene { grid-template-columns: 1fr; }
+  .foot__under--right { text-align: left; }
+  .foot__last { flex-direction: column; align-items: flex-start; }
+}
+
+/* The hat's canvas: a band of its straw across the top, pouring into the hat (webgl/footer/FooterHat). */
+.contact__hat { display: block; width: 100%; height: clamp(250px, 42vw, 620px);
+  /* Poured in from the top as the footer arrives. */
+  clip-path: inset(0 0 calc((1 - clamp(0, calc(var(--foot) * 1.8), 1)) * 100%) 0); }

@@ -1,0 +1,33 @@
+/* Start a project: fixed at the foot of the screen, bottom right, inside the page edge; rises in once the hero is behind the reader. */
+.start-cta {
+  position: fixed;
+  right: var(--frame-inset);
+  bottom: max(20px, env(safe-area-inset-bottom));
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 20px;
+  border-radius: 999px;
+  border: 1px solid var(--ink);
+  background: var(--ground);
+  color: var(--ink);
+  font: 600 14px/1 var(--font-body);
+  letter-spacing: .01em;
+  text-decoration: none;
+  translate: 0 160%;
+  opacity: 0;
+  pointer-events: none;
+  transition: translate .6s cubic-bezier(.12, 0, .05, 1), opacity .4s ease, background-color .3s ease, color .3s ease;
+}
+.start-cta[data-shown="true"] { translate: 0 0; opacity: 1; pointer-events: auto; }
+.start-cta:hover { background: var(--ink); color: var(--ground); }
+.start-cta:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+/* A small light that breathes: open for work. */
+.start-cta__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ground); animation: start-cta-pulse 2s ease-in-out infinite; }
+@keyframes start-cta-pulse { 50% { opacity: .35; scale: .7; } }
+.start-cta__arrow { transition: translate .3s ease; }
+.start-cta:hover .start-cta__arrow { translate: 3px 0; }
+@media (prefers-reduced-motion: reduce) {
+  .start-cta { transition: opacity .2s; translate: 0 0; }
+}

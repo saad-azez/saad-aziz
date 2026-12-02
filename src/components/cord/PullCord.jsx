@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { reducedMotion } from '../../brand/motion.js';
-import { currentScheme, onSchemeChange, toggleScheme } from '../../brand/scheme.js';
+import { currentScheme, onSchemeChange } from '../../brand/scheme.js';
+import { throwSwitch } from './lightSweep.js';
 import { TICK_LEN, tickPath } from '../hero/Rails.jsx';
 import './PullCord.css';
+import { clamp } from '../../lib/math.js';
 
 /**
  * The lamp.
@@ -96,6 +98,8 @@ const POOL_Y = 44;
 const POOL_RX = 34;
 const POOL_RY = 40;
 const NEAR = 130;
+/* The cone, in screen px from the shade's mouth: it leans in toward the page, since the lamp hangs at its edge. */
+const CONE = '-12,0 12,0 40,420 -250,420';
 
 /* What the light does to the graduations: how much length the brightest light
    takes away, how hard it bites, and the slow swell running down through them.
@@ -110,7 +114,6 @@ const EDGE_FADE = 3;
 /** Rubber: the cord gives easily at first and less the harder it is hauled. */
 const rubber = pull => MAX_STRETCH * pull / (pull + REACH);
 
-const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
 
 export default function PullCord({ visible }) {
   const rootRef = useRef(null);
@@ -118,6 +121,7 @@ export default function PullCord({ visible }) {
   const headRef = useRef(null);
   const lightRef = useRef(null);
   const poolRef = useRef(null);
+  const coneRef = useRef(null);
   const maskRef = useRef(null);
   const edgeRef = useRef(null);
   const hitRef = useRef(null);
@@ -144,34 +148,30 @@ export default function PullCord({ visible }) {
     const root = rootRef.current;
     if (!root) return;
     const box = root.getBoundingClientRect();
-    const found = document.querySelector('.rail--right');
-    // On a phone there are no rails (Rails.css): the lamp hangs in a strip of its own at the screen's edge, with no
-    // graduations to keep clear of or to light.
-    const rail = found && found.getBoundingClientRect().width > 0 ? found : null;
-    const scale = rail?.querySelector('.rail__scale');
-    const railBox = rail?.getBoundingClientRect();
-    const width = railBox ? railBox.width : BARE_STRIP;
-    const left = railBox ? railBox.left - box.left : box.width - width;
-    const room = Math.max(0, width - (rail ? TICK_LEN : 0) - CLEARANCE * 2);
-    const fit = clamp(room / (RIM_HALF * 2), 0.3, 1.15);
-    const scaleBox = scale?.getBoundingClientRect();
+    // In the right-hand gutter, outside the page's content: centred in the strip between the frame's edge (the
+    // header's rule) and the screen's, and sized to fit it, so it never meets anything on the page.
+    const rule = document.querySelector('.hero__rule--top');
+    const contentRight = rule && rule.getBoundingClientRect().width ? rule.getBoundingClientRect().right - box.left : box.width - 24;
+    const strip = Math.max(12, box.width - contentRight);
+    const k = clamp((strip - 8) / (RIM_HALF * 2), 0.42, 1.2);
+    const x = contentRight + strip / 2;
 
     if (maskRef.current) {
-      maskRef.current.setAttribute('x', left.toFixed(2));
-      maskRef.current.setAttribute('width', Math.max(0, box.width - left).toFixed(2));
-      edgeRef.current.setAttribute('x1', left.toFixed(2));
-      edgeRef.current.setAttribute('x2', (left + EDGE_FADE).toFixed(2));
+      maskRef.current.setAttribute('x', '0');
+      maskRef.current.setAttribute('width', box.width.toFixed(2));
+      edgeRef.current.setAttribute('x1', '0');
+      edgeRef.current.setAttribute('x2', '0.01');
     }
 
     geom.current = {
-      x: left + (rail ? TICK_LEN : 0) + CLEARANCE + room / 2,
+      x,
       rest: parseFloat(getComputedStyle(root).getPropertyValue('--cord-length')) || 120,
-      scale: fit,
-      ticks: scale ? Array.from(scale.querySelectorAll('.rail__tick')).map(el => ({ el, y: Number(el.dataset.y) })) : [],
+      scale: k,
+      ticks: [],
       left: box.left,
       top: box.top,
-      offsetX: scaleBox ? box.left - scaleBox.left : 0,
-      offsetY: scaleBox ? box.top - scaleBox.top : 0,
+      offsetX: 0,
+      offsetY: 0,
     };
     if (!sim.current.length) sim.current.length = geom.current.rest;
   };
@@ -234,6 +234,7 @@ export default function PullCord({ visible }) {
       const frame = `translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${k.toFixed(3)})`;
       headRef.current.setAttribute('transform', frame);
       poolRef.current.setAttribute('transform', frame);
+      coneRef.current.setAttribute('transform', `translate(${x.toFixed(2)} ${(y + RIM_Y * k).toFixed(2)})`);
       hitRef.current.style.transform = `translate(${x.toFixed(1)}px, ${(y + HEAD_MID * k).toFixed(1)}px)`;
     }
     const light = clamp(s.glow, 0, 1);
@@ -253,7 +254,7 @@ export default function PullCord({ visible }) {
 
   /** The switch throws. */
   const click = () => {
-    toggleScheme();
+    throwSwitch();
     sim.current.flare = 1;
   };
 
@@ -401,11 +402,21 @@ export default function PullCord({ visible }) {
             <stop offset="0" stopColor="#000" />
             <stop offset="1" stopColor="#fff" />
           </linearGradient>
+          {/* The cone: light falling from the shade's mouth, brightest at the top, gone by the foot. */}
+          <linearGradient id="cord-cone" x1="0" y1="0" x2="0" y2="1">
+            <stop className="cord__stop cord__stop--cone" offset="0" />
+            <stop className="cord__stop cord__stop--cone-mid" offset="0.45" />
+            <stop className="cord__stop cord__stop--out" offset="1" />
+          </linearGradient>
+          <filter id="cord-soft" x="-30%" y="-10%" width="160%" height="130%"><feGaussianBlur stdDeviation="6" /></filter>
           <mask id="cord-margin" maskUnits="userSpaceOnUse">
             <rect ref={maskRef} x="0" y="-120" width="0" height="1400" fill="url(#cord-edge)" />
           </mask>
         </defs>
         <g className="cord__light" ref={lightRef} mask="url(#cord-margin)">
+          <g ref={coneRef}>
+            <polygon className="cord__cone" points={CONE} filter="url(#cord-soft)" />
+          </g>
           <g ref={poolRef}>
             <ellipse className="cord__pool" cx="0" cy={POOL_Y} rx={POOL_RX} ry={POOL_RY} />
             <circle className="cord__bloom" cx="0" cy={BULB_Y} r="12" />

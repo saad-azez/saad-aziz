@@ -11,7 +11,7 @@
  * Places: `u` across the cover as it is seen (0 its left → 1 its right, the
  * middle of the cover if left out), `v` down it (0 the top → 1 the bottom);
  * `side` 'front' or 'back'. A sticker moved by a reader stays where they put
- * it, in their own browser.
+ * it for the rest of the visit; the page loaded again, they are all back here.
  */
 export const JOURNAL = {
   /**
@@ -47,14 +47,24 @@ export const JOURNAL = {
 
   /**
    * The stickers: 'polaroid' (the portrait, `caption` under it), 'hat' (the
-   * straw hat off the S), 'stamp' (a postage stamp from home) and 'hello' (a
-   * name tag); 'monogram', 'star' (`text`) and 'tool' (`tool`) are there to
-   * add. `size` of the cover's width; `tilt` in radians.
+   * straw hat off the S), 'islamabad' (a stamp from his city: the Faisal
+   * Mosque under the Margalla Hills), 'truck' (Rawalpindi's truck art),
+   * 'chai', 'flag' (Pakistan's), 'hello' (a name tag) and 'tool' (`tool`: what
+   * he builds with); 'stamp', 'monogram' and 'star' (`text`) are there to add.
+   * `size` of the cover's width; `tilt` in radians. Spread over both covers,
+   * clear of the type and of the coin's ring in the middle of the front.
    */
   stickers: [
     { id: 'polaroid', kind: 'polaroid', side: 'front', u: .31, v: .73, size: .36, tilt: -.1, caption: 'that’s me.' },
     { id: 'hat', kind: 'hat', side: 'front', u: .66, v: .31, size: .27, tilt: .2 },
-    { id: 'stamp', kind: 'stamp', side: 'front', u: .69, v: .745, size: .23, tilt: .09 },
-    { id: 'hello', kind: 'hello', side: 'back', u: .52, v: .77, size: .32, tilt: -.06 },
+    { id: 'islamabad', kind: 'islamabad', side: 'front', u: .7, v: .745, size: .24, tilt: .09 },
+    { id: 'flag', kind: 'flag', side: 'front', u: .25, v: .35, size: .2, tilt: -.14 },
+    { id: 'blender', kind: 'tool', tool: 'Blender', side: 'front', u: .2, v: .52, size: .13, tilt: .1 },
+
+    { id: 'truck', kind: 'truck', side: 'back', u: .27, v: .66, size: .34, tilt: -.08 },
+    { id: 'chai', kind: 'chai', side: 'back', u: .77, v: .66, size: .22, tilt: .12 },
+    { id: 'hello', kind: 'hello', side: 'back', u: .52, v: .82, size: .32, tilt: -.06 },
+    { id: 'three', kind: 'tool', tool: 'Three.js', side: 'back', u: .2, v: .86, size: .14, tilt: -.12 },
+    { id: 'figma', kind: 'tool', tool: 'Figma', side: 'back', u: .84, v: .85, size: .13, tilt: .1 },
   ],
 };

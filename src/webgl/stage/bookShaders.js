@@ -416,9 +416,14 @@ void main() {
  *
  * Laid over the coin in its seat (`uCoin`: its middle x, z on the board, its
  * radius, and how high its face stands off the board; height 0 when the coin
- * is not there), it is stretched over it: up onto a plateau just above the
- * coin's face, and down to the board again round its rim, so the coin shows
- * through as a bump.
+ * is not there), it is pressed onto it: flat on the coin's face right out to
+ * its rim, then down to the board again close round the rim, as steep as a
+ * sticker pulled tight over a coin, so the coin shows through as a bump.
+ * The coin is flat and the board bows (uBow), so over the coin the sticker
+ * leaves the board's curve for the coin's own floor: the board's height under
+ * the coin's middle, which is where the coin stands (Book.coverPoint). Left
+ * on the bowed board it sank into the coin's face on the hinge side of it, and
+ * the two fought in the depth buffer as the book turned.
  *
  * With `uShadow` it is its own shadow: the same shape laid flat on the board,
  * pushed away from the light by how high each part of it is, and softer
@@ -447,13 +452,15 @@ varying vec3 vWorld;
 varying float vRaised;
 varying vec2 vBoard;
 varying float vBump;
-/** How high the sticker is held off the board by the coin under it, at xz: a low dome over its face, a ramp down round its rim. */
+/** How high the sticker is held off the board by the coin under it, at xz: flat on its face, a short ramp round its rim. */
 float coinBump(vec2 xz) {
   if (uCoin.w <= 0.0) return 0.0;
   float d = length(xz - uCoin.xy) / uCoin.z;
-  // Flat over its face right out to its rim (never below it), then stretched down to the board.
-  float dome = 1.0 - 0.03 * d * d;
-  return uCoin.w * dome * (1.0 - smoothstep(1.0, 1.6, d));
+  // Flat on its face right out to its rim — the coin's face is flat, and anything lower would sink into it there —
+  // then down to the board within about one and a half times the coin's height past the rim (the smoothstep's flat
+  // start rounds it over the rim's edge), the way a sticker pressed down round a coin meets the board close by it.
+  float reach = 1.0 + max(0.12, 1.5 * uCoin.w / uCoin.z);
+  return uCoin.w * (1.0 - smoothstep(1.0, reach, d));
 }
 void main() {
   vUv = position.xy + 0.5;
@@ -490,7 +497,11 @@ void main() {
   vec2 xz = uCenter + uRight * q.x + uUp * q.y;
   // Over the coin it rides up on it, wherever it has not already come away higher than that.
   float bump = uShadow > 0.5 ? 0.0 : coinBump(xz);
-  float y = uThick + uBow * max(0.0, xz.x) * max(0.0, xz.x) + (uShadow > 0.5 ? uLayer * 0.5 : uLayer + max(h, bump));
+  // The floor under it: the bowed board, or, as far as it is up on the coin, the coin's flat floor.
+  float board = uBow * max(0.0, xz.x) * max(0.0, xz.x);
+  float under = uBow * max(0.0, uCoin.x) * max(0.0, uCoin.x);
+  float onCoin = uCoin.w > 0.0 ? bump / uCoin.w : 0.0;
+  float y = uThick + mix(board, under, clamp(onCoin, 0.0, 1.0)) + (uShadow > 0.5 ? uLayer * 0.5 : uLayer + max(h, bump));
   vec3 local = vec3(xz.x, y, xz.y);
   vBoard = xz;
   // The normal: up off the board, turned over the curl where it has come away.

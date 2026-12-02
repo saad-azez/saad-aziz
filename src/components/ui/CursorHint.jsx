@@ -10,7 +10,8 @@ const FINE = '(hover: hover) and (pointer: fine)';
 /**
  * The pointer's companion: over anything that can be handled (an element, or
  * one of its ancestors, with `data-cursor="what to do"` and, optionally,
- * `data-cursor-icon`: drag, tap, look, grab), a disc of the accent with the
+ * `data-cursor-icon`: drag, tap, look, grab; and for a drag, `data-cursor-dir`,
+ * left or right, the way it is going), a disc of the accent with the
  * gesture moving in it, and what to do beside it, follows the pointer a
  * little behind it, springing in; anywhere else, it is not there. The native
  * pointer stays as it is: this only says what the pointer can do.
@@ -31,10 +32,10 @@ export default function CursorHint() {
       x(event.clientX);
       y(event.clientY);
       const host = event.target instanceof Element ? event.target.closest('[data-cursor]') : null;
-      const next = host ? `${host.dataset.cursorIcon || 'drag'}|${host.dataset.cursor}` : null;
+      const next = host ? `${host.dataset.cursorIcon || 'drag'}|${host.dataset.cursor}|${host.dataset.cursorDir || ''}` : null;
       if (next === shown) return;
       shown = next;
-      setHint(host ? { kind: host.dataset.cursorIcon || 'drag', label: host.dataset.cursor } : null);
+      setHint(host ? { kind: host.dataset.cursorIcon || 'drag', label: host.dataset.cursor, dir: host.dataset.cursorDir } : null);
     };
     const onLeave = () => { shown = null; setHint(null); };
     window.addEventListener('pointermove', onMove, { passive: true });
@@ -48,7 +49,7 @@ export default function CursorHint() {
   if (!fine) return null;
   return (
     <div className="cursor-hint" ref={rootRef} data-on={Boolean(hint)} aria-hidden="true">
-      <span className="cursor-hint__disc"><Gesture kind={hint?.kind ?? 'drag'} key={hint?.kind} /></span>
+      <span className="cursor-hint__disc"><Gesture kind={hint?.kind ?? 'drag'} dir={hint?.dir} key={hint?.kind} /></span>
       <span className="cursor-hint__label">{hint?.label}</span>
     </div>
   );

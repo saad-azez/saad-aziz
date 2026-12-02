@@ -4,6 +4,7 @@ import { SURFACE_LIGHTING } from '../hero/lighting.glsl.js';
 import { discPieces } from './puzzle.js';
 import { drawn, turned, PROCESS_AT } from './processTransition.js';
 import { blurPlane, channel } from '../../lib/canvasBlur.js';
+import { mix } from '../../lib/math.js';
 
 /**
  * The process's puzzle (DotStage stepProcess; components/process lays it out, processTransition has the
@@ -43,7 +44,7 @@ const FOG = .34;
  * What each piece says on its back: as big as this of the coin's radius, and no wider than this of its piece (or of a
  * corner's, which the rim cuts away, so it narrows across its middle).
  */
-const LABEL = { size: .1, fill: .7, corner: .5 };
+const LABEL = { size: .1, fill: .56, corner: .4, heart: .78 };
 /** The light, in the view's own terms: where it is as the coin is everywhere else, and low across the face from the left. */
 const KEY = { up: new THREE.Vector3(-.65, 1.1, 1.3).normalize(), low: new THREE.Vector3(-1, .16, .12).normalize() };
 
@@ -110,7 +111,6 @@ const SHARED = ['uColor', 'uHighlight', 'uGround', 'uKey', 'uReveal', 'uGlint', 
 const clamp01 = v => Math.max(0, Math.min(1, v));
 const smooth = v => { const t = clamp01(v); return t * t * (3 - 2 * t); };
 const smoother = v => { const t = clamp01(v); return t ** 3 * (t * (t * 6 - 15) + 10); };
-const mix = (a, b, t) => a + (b - a) * t;
 
 /** A soft shadow, a rounded square blurred, for every piece to cast (in white: its material gives it its colour). */
 function shadowTexture() {
@@ -225,16 +225,21 @@ export class Puzzle {
       const label = (piece.order < 0 ? this.layout.heart : labels[piece.order])?.toUpperCase();
       if (!label) return;
       const xs = piece.outline.map(([x]) => x), across = (Math.max(...xs) - Math.min(...xs)) * (piece.c !== 1 && piece.r !== 1 ? LABEL.corner : LABEL.fill) * S / 2;
+      // (The middle piece is square, and its tabs make it look wider than it is: its words go one to a line, in the
+      // room its body leaves, HEART of what the eight get.)
+      const heart = piece.order < 0, rows = heart ? label.split(' ') : [label];
+      const room = heart ? across * LABEL.heart : across;
       c.font = `700 100px ${body}`;
       c.letterSpacing = '6px';
-      const size = Math.min(LABEL.size * S / 2, 100 * across / c.measureText(label).width);
+      const widest = Math.max(...rows.map(row => c.measureText(row).width));
+      const size = Math.min(LABEL.size * S / 2, 100 * room / widest);
       c.font = `700 ${size.toFixed(1)}px ${body}`;
       c.letterSpacing = `${(size * .06).toFixed(1)}px`;
       const x = (piece.home[0] + piece.middle[0]) * .5 + .5, y = .5 - (piece.home[1] + piece.middle[1]) * .5;
       c.save();
       c.translate(x * S, y * S);
       c.scale(-1, 1);
-      c.fillText(label, 0, 0);
+      rows.forEach((row, i) => c.fillText(row, 0, (i - (rows.length - 1) / 2) * size * 1.05));
       c.restore();
     });
     this.labels.needsUpdate = true;

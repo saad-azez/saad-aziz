@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import gsap from 'gsap';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FontLoader } from 'three/addons/loaders/FontLoader.js';
 import typeface from './saadi.typeface.json';
 import { WORDMARK } from './wordmark.paths.js';
@@ -9,10 +8,11 @@ import { createBackdrop, createBackdropCopy, paintBackdrop } from '../backdrop.j
 import { brandPalette, onSchemeChange } from '../../brand/palette.js';
 import { reducedMotion } from '../../brand/motion.js';
 import SignatureSequence from './SignatureSequence.js';
+import { recoverContext } from '../contextRecovery.js';
+import { onParallax, aim } from '../../lib/parallax.js';
 import Props from './Props.js';
 import LiquidDot from './LiquidDot.js';
 import SkillCoin from './SkillCoin.js';
-import WordmarkParallax from './WordmarkParallax.js';
 import { INTRO, markIntroSeen } from '../../brand/intro.js';
 import { viewHeight } from '../../lib/viewport.js';
 import { pixelRatio } from '../../lib/device.js';
@@ -24,8 +24,6 @@ const REST_TURN = 0;
 /** How far the camera stands from the word's centre. */
 const CAMERA_DISTANCE = 1200;
 /** How far the word can be zoomed out and in. */
-const ZOOM_MIN = .6;
-const ZOOM_MAX = 4;
 // Extrude once; render during the entrance, then only when the view changes.
 export default class WordmarkScene {
   constructor(canvas) {
@@ -43,6 +41,8 @@ export default class WordmarkScene {
     this.backdrop = createBackdrop(this.palette);
     this.backdropSource = this.backdrop.material;
     this.flushDraw = () => { this.drawQueued = false; this.draw(); };
+    // Not drawn: the canvas is clear and the page's one CSS lit wall (global.css) shows through it.
+    this.backdrop.visible = false;
     this.scene.add(this.backdrop);
     this.material = createSolidMaterial(this.palette);
     this.word = new THREE.Group();
@@ -138,7 +138,6 @@ export default class WordmarkScene {
     this.iForm = { bottom, top, capitalScale: (top - bottom) / (stemTop - bottom) };
     this.dotContact = stem.geometry.boundingBox.max.y - this.dot.geometry.boundingBox.min.y;
     this.extents = new THREE.Box3().setFromObject(this.word);
-    this.parallax = new WordmarkParallax(this.camera);
     this.liquidDot = new LiquidDot(this);
     this.skillCoin = new SkillCoin(this);
     this.sequence = new SignatureSequence(this);
@@ -158,7 +157,17 @@ export default class WordmarkScene {
   }
 
   mount() {
+    // The page's parallax: drawn again on each step of it, while the word is in view.
+    this.stopParallax ??= onParallax(() => { if (this.visible && !this.offstage && !this.suspended) this.render(); });
     window.addEventListener('resize', this.handleResize);
+    window.addEventListener('quality', this.handleResize);
+    // A context the browser took away and gave back: the baked backdrop is empty, and nothing else would draw (contextRecovery.js).
+    this.stopRecovery ??= recoverContext(this.renderer, () => {
+      if (this.disposed) return;
+      this.backdropKey = null;
+      this.handleResize();
+      this.renderNow();
+    });
     this.handleResize();
   }
 
@@ -175,88 +184,6 @@ export default class WordmarkScene {
     await warmGently(this.renderer, this.scene, this.updateViewCamera());
   }
 
-  /**
-   * Move the camera round the word with a mouse or pen, on `element`:
-   * - drag to turn round the word's centre;
-   * - right-drag, or Shift-drag, to move the camera sideways and up and down;
-   * - Ctrl or Alt with the wheel (what a trackpad pinch sends) to zoom — the
-   *   plain wheel still scrolls the page and drives the transition below;
-   * - double-click to glide back to the front, centred, at normal size.
-   * It is on whenever the device has any mouse or pen — a touchscreen laptop
-   * reports touch as its main pointer — and a finger still scrolls the page.
-   */
-  enableOrbit(element) {
-    if (this.controls || !element || !window.matchMedia('(any-pointer: fine)').matches) return;
-    const controls = new OrbitControls(this.camera, element);
-    controls.enableZoom = false;
-    controls.enablePan = true;
-    controls.screenSpacePanning = true;
-    // Fingers are left to the page: no turning by touch, and the page scrolls.
-    controls.touches = { ONE: null, TWO: null };
-    element.style.touchAction = 'pan-x pan-y pinch-zoom';
-    controls.enableDamping = true;
-    controls.dampingFactor = .09;
-    controls.rotateSpeed = .75;
-    controls.target.copy(this.word.position);
-    controls.addEventListener('change', () => this.render());
-    // Turned or zoomed and then left alone, the word glides back to face the
-    // reader, so a stray drag never leaves the name tilted.
-    const IDLE = 3.5;
-    this.orbitIdle = null;
-    const idleBack = () => {
-      this.orbitIdle?.kill();
-      this.orbitIdle = gsap.delayedCall(IDLE, () => this.faceFront(true));
-    };
-    controls.addEventListener('start', () => { this.orbitDragging = true; this.parallaxAim?.set(0, 0); element.style.cursor = 'grabbing'; this.orbitIdle?.kill(); });
-    controls.addEventListener('end', () => { this.orbitDragging = false; element.style.cursor = 'grab'; idleBack(); });
-    element.style.cursor = 'grab';
-    this.controls = controls;
-    this.orbitElement = element;
-    this.faceFrontOnDoubleClick = () => this.faceFront(true);
-    element.addEventListener('dblclick', this.faceFrontOnDoubleClick);
-    this.zoomOnWheel = event => {
-      if (!(event.ctrlKey || event.altKey) || !controls.enabled) return;
-      // Keep the browser from zooming the page, and smooth scrolling from taking it, instead.
-      event.preventDefault();
-      event.stopPropagation();
-      const lines = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1;
-      const factor = Math.exp(-event.deltaY * lines * .0022);
-      this.zoomTo(this.camera.zoom * factor);
-      idleBack();
-    };
-    element.addEventListener('wheel', this.zoomOnWheel, { passive: false });
-    if (!reducedMotion) {
-      this.parallaxAim = new THREE.Vector2();
-      this.parallaxLeave = () => this.parallaxAim.set(0, 0);
-      this.parallaxMove = event => {
-        if (event.pointerType === 'touch' || event.buttons || this.orbitDragging || !controls.enabled
-          || !this.visible || !this.atRest || this.offstage || this.dotHidden) { this.parallaxLeave(); return; }
-        const rect = element.getBoundingClientRect();
-        if (!rect.width || !rect.height) return;
-        this.parallaxAim.set(
-          THREE.MathUtils.clamp((event.clientX - rect.left) / rect.width * 2 - 1, -1, 1),
-          THREE.MathUtils.clamp(1 - (event.clientY - rect.top) / rect.height * 2, -1, 1),
-        );
-      };
-      element.addEventListener('pointermove', this.parallaxMove, { passive: true });
-      element.addEventListener('pointerleave', this.parallaxLeave, { passive: true });
-      element.addEventListener('pointerdown', this.parallaxLeave, { passive: true });
-    }
-    this.orbitTick = (_, deltaMs) => {
-      if (controls.enabled && !this.offstage) controls.update();
-      this.stepParallax(deltaMs);
-    };
-    gsap.ticker.add(this.orbitTick);
-    this.handleResize();
-  }
-
-  /** Change the viewing angle while preserving the sculpture's authored poses. */
-  stepParallax(deltaMs = 16) {
-    if (!this.parallaxAim || !this.visible || !this.atRest || this.offstage || this.dotHidden || document.hidden) return;
-    const active = this.controls.enabled && !this.orbitDragging;
-    if (this.parallax.step(this.parallaxAim, deltaMs, active)) this.render();
-  }
-
   /** Skip the rest of the introduction: the word at rest, the hat on, the rope in place. */
   skipIntro() {
     if (!this.visible) return;
@@ -266,7 +193,6 @@ export default class WordmarkScene {
 
   /**
    * The hero is covered by the work (see stage): nothing here needs to move.
-   * The orbit's damping stops being stepped, and picks up again on return.
    */
   setOffstage(offstage) {
     this.offstage = offstage;
@@ -274,58 +200,9 @@ export default class WordmarkScene {
     this.renderer.domElement.style.visibility = offstage ? 'hidden' : '';
   }
 
-  /** Zoom about the word's centre, within reason. */
-  zoomTo(zoom) {
-    gsap.killTweensOf(this.camera, 'zoom');
-    this.camera.zoom = THREE.MathUtils.clamp(zoom, ZOOM_MIN, ZOOM_MAX);
-    this.camera.updateProjectionMatrix();
-    this.render();
-  }
-
-  setOrbitEnabled(enabled) {
-    if (this.controls) this.controls.enabled = enabled;
-  }
-
-  /** Turn the camera back to face the word, at once or with a short glide. */
-  faceFront(glide = false) {
-    if (!this.controls) return;
-    const target = this.controls.target;
-    const home = this.word.position.clone();
-    const front = new THREE.Vector3(home.x, home.y, home.z + CAMERA_DISTANCE);
-    gsap.killTweensOf(this.camera.position);
-    gsap.killTweensOf(target);
-    gsap.killTweensOf(this.camera, 'zoom');
-    if (!glide) {
-      this.camera.zoom = 1;
-      this.camera.updateProjectionMatrix();
-      target.copy(home);
-      this.camera.position.copy(front);
-      this.controls.update();
-      this.render();
-      return;
-    }
-    // Moved back from wherever it was panned to, as it turns to the front.
-    gsap.to(target, { x: home.x, y: home.y, z: home.z, duration: .7, ease: 'power3.inOut' });
-    gsap.to(this.camera, {
-      zoom: 1, duration: .7, ease: 'power3.inOut',
-      onUpdate: () => { this.camera.updateProjectionMatrix(); this.render(); },
-    });
-    gsap.to(this.camera.position, {
-      x: front.x, y: front.y, z: front.z, duration: .7, ease: 'power3.inOut',
-      onUpdate: () => {
-        // Kept at its distance from the word, so the glide is an arc.
-        const offset = this.camera.position.clone().sub(target).setLength(CAMERA_DISTANCE);
-        this.camera.position.copy(target).add(offset);
-        this.controls.update();
-      },
-    });
-  }
-
   setVisible(visible) {
     if (this.visible === visible) return;
     this.visible = visible;
-    this.parallaxAim?.set(0, 0);
-    this.parallax.reset();
     this.word.rotation.set(0, 0, 0);
     this.entrance?.kill();
     this.entrance = null;
@@ -359,6 +236,7 @@ export default class WordmarkScene {
     const width = window.innerWidth, height = viewHeight();
     // (Put away by the stage while something covers the screen: DotStage suspend brings it back.)
     if (this.suspended) return;
+    this.renderer.setPixelRatio(pixelRatio());
     this.renderer.setSize(width, height, false);
     this.backdropSource.uniforms.uAspect.value = width / height;
 
@@ -374,19 +252,14 @@ export default class WordmarkScene {
     const room = Math.max(0, 2 * Math.min(centreY - band.top, band.bottom - centreY));
     this.word.scale.setScalar(Math.min((band.right - band.left) * (width < height ? .74 : .64) / size.x, room * .92 / size.y));
     this.word.position.set((band.left + band.right) / 2 - width / 2, height / 2 - centreY, 0);
-    // The camera looks at the word's centre from wherever it has been turned
-    // to, and the view is shifted back so the word is drawn where it was placed.
+    // The camera faces the word (turned a little toward the pointer by the page's parallax: updateViewCamera), and
+    // the view is shifted back so the word is drawn where it was placed, in the middle of its band.
     const { x: wx, y: wy } = this.word.position;
-    const offset = this.controls ? this.camera.position.clone().sub(this.controls.target) : new THREE.Vector3(0, 0, 1);
-    if (offset.lengthSq() < 1e-6) offset.set(0, 0, 1);
-    offset.setLength(CAMERA_DISTANCE);
-    this.camera.position.copy(this.word.position).add(offset);
+    aim(this.camera, this.word.position, CAMERA_DISTANCE);
     this.camera.left = -width / 2 - wx; this.camera.right = width / 2 - wx;
     this.camera.top = height / 2 - wy; this.camera.bottom = -height / 2 - wy;
     this.camera.near = .1; this.camera.far = CAMERA_DISTANCE * 4;
-    this.camera.lookAt(this.word.position);
     this.camera.updateProjectionMatrix();
-    if (this.controls) { this.controls.target.copy(this.word.position); this.controls.update(); }
     this.renderNow();
   }
 
@@ -414,8 +287,10 @@ export default class WordmarkScene {
     this.render();
   }
 
+  /** The camera to draw with: facing the word, turned a little toward the pointer (lib/parallax). */
   updateViewCamera() {
-    return this.viewCamera = this.parallax.update(this.controls?.target ?? this.word.position);
+    aim(this.camera, this.word.position, CAMERA_DISTANCE);
+    return this.viewCamera = this.camera;
   }
 
   /**
@@ -465,7 +340,6 @@ export default class WordmarkScene {
   draw() {
     // (Not while the stage has put the drawing away: DotStage suspend.)
     if (this.disposed || this.renderer.getSize(this._size ??= new THREE.Vector2()).x <= 1) return;
-    this.bakeBackdrop();
     this.props?.updateHatShade();
     this.renderCount = (this.renderCount ?? 0) + 1;
     this.liquidDot?.syncVisibility();
@@ -475,26 +349,14 @@ export default class WordmarkScene {
 
   dispose() {
     this.disposed = true;
-    if (this.controls) {
-      gsap.ticker.remove(this.orbitTick);
-      gsap.killTweensOf(this.camera.position);
-      this.orbitElement.removeEventListener('dblclick', this.faceFrontOnDoubleClick);
-      this.orbitElement.removeEventListener('wheel', this.zoomOnWheel);
-      if (this.parallaxMove) {
-        this.orbitElement.removeEventListener('pointermove', this.parallaxMove);
-        this.orbitElement.removeEventListener('pointerleave', this.parallaxLeave);
-        this.orbitElement.removeEventListener('pointerdown', this.parallaxLeave);
-      }
-      this.orbitIdle?.kill();
-      gsap.killTweensOf(this.camera, 'zoom');
-      this.orbitElement.style.cursor = '';
-      this.controls.dispose();
-    }
     this.entrance?.kill();
     this.props.dispose();
     this.skillCoin.dispose();
     this.liquidDot.dispose();
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('quality', this.handleResize);
+    this.stopRecovery?.();
+    this.stopParallax?.();
     this.stopScheme();
     this.word.traverse(object => { object.geometry?.dispose(); });
     this.sequence.dispose();

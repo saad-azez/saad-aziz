@@ -46,19 +46,13 @@
    The header (logo, clock, Let's talk) is the site's, fixed over every
    chapter (components/header); the hero keeps only its room. */
 .journey__pin > .work {
-  /* The hero's lit wall (webgl/backdrop.js), in CSS: the same centre, falloff
-     and tokens, mixed in linear light as the shader mixes them — so the window
-     looks through into the same room, not into a hole. */
-  background:
-    radial-gradient(circle at 50% 48%, transparent 45svh,
-      color-mix(in srgb-linear, var(--ground-edge) 30%, transparent) 80svh,
-      color-mix(in srgb-linear, var(--ground-edge) 60%, transparent) 115svh),
-    radial-gradient(circle at 50% 48%,
-      color-mix(in srgb-linear, var(--ground-glow) 70%, var(--ground)) 0,
-      color-mix(in srgb-linear, var(--ground-glow) 48%, var(--ground)) 50svh,
-      color-mix(in srgb-linear, var(--ground-glow) 25%, var(--ground)) 80svh,
-      var(--ground) 120svh);
+  /* Opaque so the window covers the hero: the page's one lit wall (global.css --lit-wall). The pin is the
+     screen, so it lines up exactly with the wall behind the page. */
+  background: var(--lit-wall);
+  background-attachment: fixed;
   background-color: var(--ground);
+  /* Fixed to the screen like the wall behind the page, so when the pin lets go and the panel scrolls away its
+     light stays put and never shows as a second wall. */
   /* The window round the coin is set on the element by Journey.jsx (clip-path), not through a custom property:
      a custom property here would restyle the whole work with every frame of the scroll. */
 }

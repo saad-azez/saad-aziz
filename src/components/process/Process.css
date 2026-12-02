@@ -26,18 +26,13 @@
   z-index: 1;
 }
 
-/* The room: the same lit wall as the about's. */
+/* The room: the page's lit wall, behind it (global.css). */
 .process__pin {
   position: sticky;
   top: 0;
   height: 100vh;
   overflow: hidden;
-  background:
-    radial-gradient(circle at 50% 50%,
-      color-mix(in srgb-linear, var(--ground-glow) 70%, var(--ground)) 0,
-      color-mix(in srgb-linear, var(--ground-glow) 30%, var(--ground)) 60svh,
-      var(--ground) 120svh);
-  background-color: var(--ground);
+  /* Stands in the page's one lit wall (global.css body::before). */
   visibility: hidden;
 }
 

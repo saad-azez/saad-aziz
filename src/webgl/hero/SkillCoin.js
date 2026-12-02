@@ -99,15 +99,15 @@ export default class SkillCoin {
   }
 
   /**
-   * Where the coin is, for the stage taking it over: its turn, and how the
-   * pointer's parallax has the reader looking at it (the orbit's yaw and pitch,
-   * in radians), so the stage's coin starts at exactly the same angle.
+   * Where the coin is, for the stage taking it over: its turn, and the angle
+   * it is seen at (always straight on: the hero's camera never turns), so the
+   * stage's coin starts at exactly the same angle.
    */
   snapshot() {
     return {
       angle: this.rotor.rotation.y,
       tools: this.faces.map(face => face.userData.name),
-      view: this.owner.parallax?.view() ?? { yaw: 0, pitch: 0 },
+      view: { yaw: 0, pitch: 0 },
     };
   }
 

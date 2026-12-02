@@ -5,6 +5,8 @@ import { scrollToY } from '../../lib/smoothScroll.js';
 import { viewHeight, pageHeight } from '../../lib/viewport.js';
 import { pixelRatio } from '../../lib/device.js';
 import { ropeTransition, DISSOLVE_FIELD, DISSOLVE_VERTEX, FIBER_VERTEX, FIBER_FRAGMENT } from './ropeDissolve.js';
+import { clamp } from '../../lib/math.js';
+import RopeKnots from './ropeKnots.js';
 
 /**
  * Two stationary instances of the same rope. A grainy WebGL erosion removes
@@ -17,12 +19,12 @@ import { ropeTransition, DISSOLVE_FIELD, DISSOLVE_VERTEX, FIBER_VERTEX, FIBER_FR
  * the screen, and its fibers gather into a third instance lying straight across
  * the rope's lane (`.work__rope`, stage.work.rope), for the coin to walk; it
  * sags there, and under the coin's weight where the coin stands (placeLine).
+ * Once it has gathered there, each end ties itself off round its post (ropeKnots).
  */
 const EDGE = 9;
 const DIAMETER = 4;
 const THUMB_MIN = .16;
 const FIBERS = 2400;
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const smooth = t => t * t * (3 - 2 * t);
 // On the full screen's height (lib/viewport), so it never jumps as a phone's address bar comes and goes.
 const railBounds = () => {
@@ -152,10 +154,16 @@ export default class RopeScrollbar {
     this.onRope = make(true);
     this.onRope.group.rotation.z = Math.PI / 2;
     this.group.add(this.onStage.group, this.onRope.group);
+    // The knots at the posts, in the rope's own make.
+    const look = {};
+    for (const name of ['uHigh', 'uLight', 'uMid', 'uDark', 'uGroove', 'uHair', 'uTwist', 'uR', 'uGroove0', 'uGroove1']) look[name] = shared[name];
+    this.knots = new RopeKnots(look, props.ropeRadius, INK);
+    this.group.add(this.knots.group);
     const hero = this.stage.hero;
     this.stage.warm(hero.scene, this.inHero.group, hero.renderer, hero.camera);
     this.stage.warm(this.stage.uiScene, this.onStage.group);
     this.stage.warm(this.stage.uiScene, this.onRope.group);
+    this.stage.warm(this.stage.uiScene, this.knots.group);
   }
 
   dropMeshes() {
@@ -166,6 +174,8 @@ export default class RopeScrollbar {
     }
     this.fiberGeometry?.dispose();
     this.fiberGeometry = null;
+    this.knots?.dispose();
+    this.knots = null;
     this.inHero = this.onStage = this.onRope = this.source = null;
     this.lastKey = this.layoutKey = this.lineKey = null;
   }
@@ -204,6 +214,7 @@ export default class RopeScrollbar {
         part.outline.uniforms.uOutline.value = ROPE_OUTLINE * scale;
         part.material.uniforms.uMotion.value = reducedMotion ? 0 : .22;
       }
+      this.knots.setScale(scale, ROPE_OUTLINE * scale);
       for (const part of [this.inHero, this.onStage, this.onRope]) part.dust.uniforms.uDpr.value = dpr;
     }
     // Into the copy: the rail erodes on the edge as the hero's rope did, and the tightrope gathers across the lane.
@@ -217,6 +228,10 @@ export default class RopeScrollbar {
     this.inHero.group.visible = dissolving;
     this.onStage.group.visible = onEdge;
     this.onRope.group.visible = onLine;
+    // Tied off at the posts once it has gathered across the copy all the way and the posts are up (they come in with
+    // the project's details: Work.css .work__tools); let go as it starts to leave.
+    const postsUp = (this.stage.shown?.details ?? 1) > .85;
+    const knotting = this.knots.step(onLine && across.reveal >= .999 && postsUp, onLine);
     this.group.visible = onEdge || onLine;
     if (changed) {
       const rail = this.rail;
@@ -239,7 +254,7 @@ export default class RopeScrollbar {
     if (heroChanged || (dissolving && changed)) hero.render();
     // A scrollbar to drag only on the edge, not as the tightrope.
     this.setDom(reveal >= .98 && tight < .05);
-    return changed || heroChanged || placed;
+    return changed || heroChanged || placed || knotting;
   }
 
   /**
@@ -258,6 +273,7 @@ export default class RopeScrollbar {
     this.lineKey = key;
     const u = this.onRope.material.uniforms;
     this.onRope.group.position.set(values[0], values[1], 0);
+    this.knots?.place(values[0], values[0] + values[2], values[1]);
     u.uSpan.value = values[2];
     u.uLoad.value = walk.dip;
     u.uLoadS.value = walk.c;

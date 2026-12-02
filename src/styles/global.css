@@ -1,9 +1,9 @@
 @import '../brand/tokens.css';
 
-@font-face { font-family: 'Manrope'; font-style: normal; font-weight: 200 800; font-display: swap; src: url('/fonts/manrope.ttf') format('truetype'); }
-@font-face { font-family: 'DM Serif Display'; font-style: normal; font-weight: 400; font-display: swap; src: url('/fonts/dm-serif-display.ttf') format('truetype'); }
+@font-face { font-family: 'Manrope'; font-style: normal; font-weight: 200 800; font-display: swap; src: url('/fonts/manrope.woff2') format('woff2'), url('/fonts/manrope.ttf') format('truetype'); }
+@font-face { font-family: 'DM Serif Display'; font-style: normal; font-weight: 400; font-display: swap; src: url('/fonts/dm-serif-display.woff2') format('woff2'), url('/fonts/dm-serif-display.ttf') format('truetype'); }
 /* The hand: what is written by hand on the page (the notes along the about's road). */
-@font-face { font-family: 'Caveat'; font-style: normal; font-weight: 400 700; font-display: swap; src: url('/fonts/caveat.ttf') format('truetype'); }
+@font-face { font-family: 'Caveat'; font-style: normal; font-weight: 400 700; font-display: swap; src: url('/fonts/caveat.woff2') format('woff2'), url('/fonts/caveat.ttf') format('truetype'); }
 
 
 /**
@@ -63,10 +63,40 @@ body {
   margin: 0;
   min-width: 320px;
   color: var(--ink);
-  background-color: var(--ground);
+  /* The ground itself is the html's; the lit wall over it is body::before, held to the screen behind every section. */
+  background-color: transparent;
   font-family: var(--font-body);
   font-weight: 400;
   -webkit-font-smoothing: antialiased;
+}
+
+/* The one lit wall, defined once. */
+:root {
+  --lit-wall:
+    radial-gradient(circle at 50% 48%, transparent 45svh,
+      color-mix(in srgb-linear, var(--ground-edge) 30%, transparent) 80svh,
+      color-mix(in srgb-linear, var(--ground-edge) 60%, transparent) 115svh),
+    radial-gradient(circle at 50% 48%,
+      color-mix(in srgb-linear, var(--ground-glow) 70%, var(--ground)) 0,
+      color-mix(in srgb-linear, var(--ground-glow) 48%, var(--ground)) 50svh,
+      color-mix(in srgb-linear, var(--ground-glow) 25%, var(--ground)) 80svh,
+      var(--ground) 120svh);
+}
+
+/*
+ * The room the whole page sits in: one lit wall (the hero's backdrop, webgl/backdrop.js, in CSS: the same
+ * centre, falloff and tokens, mixed in linear light), fixed to the screen behind every section from the work
+ * to the footer, so the light never stops at one section's edge. Sections leave their own backgrounds
+ * transparent and stand in it.
+ */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--lit-wall);
+  background-color: var(--ground);
 }
 
 /* The loader holds the page: while it is up, nothing scrolls. Script toggles

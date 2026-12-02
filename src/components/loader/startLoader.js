@@ -1,6 +1,7 @@
 import LoaderWorker from './loader.worker.js?worker&inline';
 import { LoaderScene } from './LoaderScene.js';
 import { reducedMotion } from './reducedMotion.js';
+import { pixelRatio } from '../../lib/device.js';
 import './Loader.css';
 
 /**
@@ -43,7 +44,7 @@ function readOptions(root) {
   return { colours, metrics: { gutter, display, unit } };
 }
 
-export function startLoader({ seen = false, lite = false } = {}) {
+export function startLoader({ seen = false } = {}) {
   const root = document.createElement('div');
   root.className = 'loader';
   root.setAttribute('role', 'progressbar');
@@ -56,7 +57,7 @@ export function startLoader({ seen = false, lite = false } = {}) {
   const size = () => ({
     width: root.clientWidth || innerWidth,
     height: root.clientHeight || innerHeight,
-    dpr: Math.min(devicePixelRatio || 1, lite ? 1.5 : 2),
+    dpr: pixelRatio(),
   });
   const options = { ...readOptions(root), ...size(), middle: innerHeight / 2, seen, reduced: reducedMotion };
 

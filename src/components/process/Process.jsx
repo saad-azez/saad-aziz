@@ -6,6 +6,7 @@ import { processTransition, PROCESS_SCREENS, LINES_AT, LINE_CHANGE } from '../..
 import { ABOUT_SCROLL } from '../../webgl/stage/aboutTransition.js';
 import { reducedMotion } from '../../brand/motion.js';
 import './Process.css';
+import { clamp } from '../../lib/math.js';
 
 const PROCESS = ABOUT.process;
 /** What each of the coin's eight outer pieces is, in the order they come back in (puzzle DOCK): a step's two, then the next's. */
@@ -16,7 +17,6 @@ const PARTS = PROCESS.steps.flatMap(step => step.parts);
  * this screen starts to come up over the about's, the same wall.
  */
 const UNDER = ABOUT_SCROLL.TO_PROCESS, FADE = .25;
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const smooth = value => { const t = clamp(value, 0, 1); return t * t * (3 - 2 * t); };
 
 /**

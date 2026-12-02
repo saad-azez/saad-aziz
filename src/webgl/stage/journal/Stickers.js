@@ -3,6 +3,7 @@ import { STICKER_VERTEX, STICKER_FRAGMENT } from '../bookShaders.js';
 import { blankSticker, drawSticker, stickerImages } from './stickerArt.js';
 import { afterLoader } from '../../gpuWork.js';
 import { reducedMotion } from '../../../brand/motion.js';
+import { softwareGL } from '../../../lib/device.js';
 
 /**
  * The stickers on the book's covers (JOURNAL.stickers), for the reader to peel
@@ -17,14 +18,13 @@ import { reducedMotion } from '../../../brand/motion.js';
  * under it. Carried, it swings and its free end flaps with the speed. Let go,
  * it drops, and lays itself down from the far edge back to the one held, as a
  * sticker is smoothed down. Everything moves on springs (`SPRING`), so it has
- * weight and overshoots a little. Where a reader leaves a sticker is kept in
- * their browser.
+ * weight and overshoots a little. Where a reader leaves a sticker lasts the
+ * visit: the page loaded again, every sticker is back where JOURNAL puts it.
  *
  * Places are in the cover's space, in page lengths: x across the board from
  * the hinge, z along the spine; covers 0 (the back, cover A) and 1 (the front).
  */
 
-const STORE = 'saad:stickers:v2';
 /**
  * How it moves. `hover`: under the pointer, how much of it lifts (of its length
  * along the peel), at `hoverAngle` (rad). `peeling`: how steeply it rises
@@ -80,8 +80,13 @@ const FRAME = [
   { right: new THREE.Vector2(1, 0), up: new THREE.Vector2(0, -1) },
 ];
 
-function load() {
-  try { return JSON.parse(localStorage.getItem(STORE) ?? '{}') ?? {}; } catch { return {}; }
+/**
+ * Every page load starts with the stickers where JOURNAL.stickers puts them: moved during a visit, they stay moved
+ * only until the page is loaded again. (Places once kept in the browser are cleared, so nobody is left with an old
+ * arrangement.)
+ */
+function forgetKept() {
+  try { Object.keys(localStorage).filter(key => key.startsWith('saad:stickers')).forEach(key => localStorage.removeItem(key)); } catch { /* storage off */ }
 }
 
 export default class Stickers {
@@ -100,7 +105,9 @@ export default class Stickers {
     this.drag = null;
     this.hovered = null;
     // Fine enough to bend round a curl, and to take the coin's round edge where it lies over it.
-    this.geometry = new THREE.PlaneGeometry(1, 1, 64, 64);
+    // (Half as fine each way where the CPU draws every triangle: lib/device softwareGL.)
+    const grid = softwareGL() ? 32 : 64;
+    this.geometry = new THREE.PlaneGeometry(1, 1, grid, grid);
     /** The coin in its seat, for the stickers on the front cover to lie over (setCoin): x, z, radius, height. */
     this.coin = new THREE.Vector4(0, 0, 1, 0);
     this.noCoin = new THREE.Vector4(0, 0, 1, 0);
@@ -118,7 +125,7 @@ export default class Stickers {
     this.coinJolt = -Infinity;
     /** How hard the coin is fighting the stickers piled on it (0 → 1, the stage sets it): they heave over it. */
     this.heave = 0;
-    const saved = load();
+    forgetKept();
     const across = board.x1 - board.x0;
     list.forEach(spec => {
       // Blank for now: they are drawn once the loader has gone (below). The book is not on the first screen.
@@ -138,13 +145,6 @@ export default class Stickers {
         hovered: false, laying: false,
         edge: new THREE.Vector2(), dir: new THREE.Vector2(-.7, -.7),
       };
-      const place = saved[spec.id];
-      if (place && (place.cover === 0 || place.cover === 1) && Number.isFinite(place.x) && Number.isFinite(place.z)) {
-        item.cover = place.cover;
-        item.centre.set(place.x, place.z);
-        if (Number.isFinite(place.tilt)) item.tilt = place.tilt;
-        if (Number.isFinite(place.order)) item.order = place.order;
-      }
       this.top = Math.max(this.top, item.order + 1);
       const own = {
         uMap: { value: map },
@@ -187,15 +187,15 @@ export default class Stickers {
     });
     // Drawn once the portrait, the marks and the fonts are in, and the loader has gone (drawing them is a moment's
     // work on the main thread that the page's start does not need).
-    stickerImages().then(() => afterLoader(() => {
+    // Their pictures are fetched only then too, so they do not share the network with the first screen; and one
+    // sticker to a job: all of them at once held the main thread for a second on a slow computer.
+    afterLoader(() => stickerImages().then(() => this.items.forEach(item => afterLoader(() => {
       if (this.disposed) return;
-      this.items.forEach(item => {
-        item.art = drawSticker(item.spec, { colour: item.art.colour, finish: item.art.finish });
-        item.map.needsUpdate = true;
-        item.skin.needsUpdate = true;
-      });
+      item.art = drawSticker(item.spec, { colour: item.art.colour, finish: item.art.finish });
+      item.map.needsUpdate = true;
+      item.skin.needsUpdate = true;
       this.onChange?.();
-    }, 'stickers'));
+    }, 'sticker'))), 'sticker pictures');
   }
 
   /**
@@ -226,6 +226,13 @@ export default class Stickers {
       }
     }
     return false;
+  }
+
+  /** How high the stickers over the coin's seat lie off the board (their layer, in page lengths): what the coin rests on. */
+  seatLayer() {
+    let top = 0;
+    for (const item of this.items) if (item.cover === 1 && !item.fly && this.seatCovered(item)) top = Math.max(top, item.uniforms.uLayer.value);
+    return top;
   }
 
   /** Put a sticker's meshes under its cover. */
@@ -497,14 +504,7 @@ export default class Stickers {
     // under it, it stays where it was, under it.
     if (!drag.pinned && this.coinSeated && item.cover === 1 && this.seatCovered()) this.coinOnTop = false;
     if (drag.catchUp) item.centre.copy(drag.target);
-    this.save();
     this.onChange?.();
-  }
-
-  save() {
-    const places = {};
-    this.items.forEach(item => { places[item.spec.id] = { cover: item.cover, x: +item.centre.x.toFixed(4), z: +item.centre.y.toFixed(4), tilt: +item.tilt.toFixed(4), order: item.order }; });
-    try { localStorage.setItem(STORE, JSON.stringify(places)); } catch { /* kept for this visit only */ }
   }
 
   /**
@@ -530,6 +530,7 @@ export default class Stickers {
     this.coinStrain += (strain - this.coinStrain) * (step ? 1 - Math.exp(-step * 12) : 1);
     if (this.coinStrain > 1e-3 || performance.now() - this.coinJolt < 1200) moving = true;
     const byOrder = [...this.items].sort((a, b) => a.order - b.order);
+    const stack = this.stacking(byOrder);
     byOrder.forEach((item, rank) => {
       item.mesh.visible = item.shadow.visible = shown;
       const held = this.drag?.item === item;
@@ -549,7 +550,7 @@ export default class Stickers {
         const a = (1 - e) * (1 - e), b = 2 * e * (1 - e), c = e * e;
         item.centre.set(a * fly.from.x + b * fly.via.x + c * fly.to.x, a * fly.from.y + b * fly.via.y + c * fly.to.y);
         item.tilt = fly.tiltFrom + (fly.tiltTo - fly.tiltFrom) * e;
-        if (p >= 1) { item.fly = null; item.tilt = item.spec.tilt ?? 0; item.laying = true; this.save(); }
+        if (p >= 1) { item.fly = null; item.tilt = item.spec.tilt ?? 0; item.laying = true; }
         moving = true;
       } else if (held && this.drag.pinned) {
         // Under the coin: it peels only toward it, the more the harder it is pulled, its free end straining up.
@@ -601,17 +602,42 @@ export default class Stickers {
       u.uLift.value = item.lift;
       u.uPeel.value = item.peel;
       u.uAngle.value = Math.max(item.angle, .001);
-      // Each above the ones stuck down before it, the one in the hand above them all: far enough apart (about a
-      // pixel: a sticker's thickness) for the depth buffer to tell them apart where they overlap, and drawn in that
-      // order, each pulled a step nearer than the one before, by more where it slopes (over the coin's rim, the
-      // book turned edge on), so two never mix where they lie on one another, on any screen's depth buffer.
-      // (Laid flatter as the covers close in on each other: Book, `flat`.)
-      u.uLayer.value = (.0006 + rank * .003) * (1 - this.flat * .9);
+      // Each above the ones stuck down before it that it lies on, the one in the hand above them all: far enough
+      // apart (about a pixel: a sticker's thickness) for the depth buffer to tell them apart where they overlap. Only
+      // as high as the stickers really under it (stack): one with nothing under it lies a hair off the board, or the
+      // coin's face, however many were stuck down before it (by its rank alone, the fifth floated half the coin's
+      // height clear of it). And drawn in order, each pulled a step nearer than the one before, by more where it
+      // slopes (over the coin's rim, the book turned edge on), so two never mix where they lie on one another, on any
+      // screen's depth buffer; the first step already stronger than the coin face's own pull (DotStage faces,
+      // units -4), so a sticker lying right on the coin is drawn over it. (Laid flatter as the covers close in on
+      // each other: Book, `flat`.)
+      u.uLayer.value = (.0006 + stack.get(item) * .003) * (1 - this.flat * .9);
       item.mesh.renderOrder = 2 + rank * .01;
       item.mesh.material.polygonOffsetFactor = -2 - rank;
-      item.mesh.material.polygonOffsetUnits = -2 - rank * 4;
+      item.mesh.material.polygonOffsetUnits = -6 - rank * 4;
     });
     return moving || Boolean(this.drag);
+  }
+
+  /**
+   * How many stickers each one lies on (in order, lowest first): one more than the highest of those under it it
+   * overlaps, on its own cover; 0 with none under it. Overlap by their round reach (half the diagonal), which errs
+   * toward lifting: never toward two meeting in the depth buffer.
+   */
+  stacking(byOrder) {
+    const stack = new Map();
+    byOrder.forEach((item, i) => {
+      let level = 0;
+      const reach = Math.hypot(item.size.x, item.size.y) / 2;
+      for (let j = 0; j < i; j++) {
+        const under = byOrder[j];
+        if (under.cover !== item.cover) continue;
+        const gap = item.centre.distanceTo(under.centre);
+        if (gap < reach + Math.hypot(under.size.x, under.size.y) / 2) level = Math.max(level, stack.get(under) + 1);
+      }
+      stack.set(item, level);
+    });
+    return stack;
   }
 
   dispose() {

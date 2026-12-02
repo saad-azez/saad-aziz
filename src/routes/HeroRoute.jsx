@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import Rails from '../components/hero/Rails.jsx';
+// import Rails from '../components/hero/Rails.jsx'; // hidden for now
 import PullCord from '../components/cord/PullCord.jsx';
 import Journey from '../components/journey/Journey.jsx';
 import About from '../components/about/About.jsx';
@@ -7,6 +7,7 @@ import Contact from '../components/contact/Contact.jsx';
 import SiteHeader from '../components/header/SiteHeader.jsx';
 import CursorHint from '../components/ui/CursorHint.jsx';
 import Stage from '../components/stage/Stage.jsx';
+import StartCta from '../components/cta/StartCta.jsx';
 import { createLoadTracker } from '../lib/loadTracker.js';
 import { holdScroll, scrollToY } from '../lib/smoothScroll.js';
 import { RESUME_Y } from '../lib/resume.js';
@@ -47,7 +48,8 @@ export default function HeroRoute({ loader }) {
 
   return (
     <>
-      <Rails visible={revealed} />
+      {/* Rails hidden for now: restore this line to bring them back. */}
+      {/* <Rails visible={revealed} /> */}
       <PullCord visible={revealed} />
       <SiteHeader visible={revealed} animate={!loading} />
       <main className="site-shell" id="top">
@@ -56,6 +58,7 @@ export default function HeroRoute({ loader }) {
         <Contact />
       </main>
       <Stage />
+      <StartCta visible={revealed} />
       <CursorHint />
     </>
   );

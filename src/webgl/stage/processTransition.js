@@ -1,4 +1,4 @@
-const clamp = value => Math.max(0, Math.min(1, value));
+import { clamp } from '../../lib/math.js';
 const smooth = value => { const t = clamp(value); return t * t * (3 - 2 * t); };
 const smoother = value => { const t = clamp(value); return t ** 3 * (t * (t * 6 - 15) + 10); };
 
@@ -9,8 +9,8 @@ const smoother = value => { const t = clamp(value); return t ** 3 * (t * (t * 6 
  *
  *   ARRIVE   before 0  the coin comes over from the five years and arrives in the middle of this screen, face on
  *                    (aboutTransition TO_PROCESS). This screen lies under the about's last stretch, so `m` 0 is the
- *                    moment it arrives;
- *   WORDS            as it comes in its face says how a project goes, a saying at a time, each rolling up through the
+ *                    moment it arrives; none of the process's words show before it has;
+ *   WORDS            as it settles its face says how a project goes, a saying at a time, each rolling up through the
  *                    same two slots (`wordTurn`; coinWords): first I listen, next I model, then I build, last I finish;
  *                    and they come to his words, "my process";
  *   RAKE             the light drops low across its face from the left, and in it cuts that were always there show: the
@@ -38,13 +38,17 @@ export const PROCESS_SCREENS = 6.01;
  * The headline: where each line changes to the next (m; the first as the coin arrives), and how long that takes: the
  * old line wholly faded out in the first half, the new one faded in over the second, so two are never seen together.
  */
-export const LINES_AT = [-.1, 1.82, 2.31, 2.91, 3.46, 5.16];
+// (The first only once the coin has arrived, its kicker with it: none of the process's words while the about's screen
+// is still up over it.)
+export const LINES_AT = [.14, 1.82, 2.31, 2.91, 3.46, 5.16];
 export const LINE_CHANGE = .24;
 
 const along = (m, [from, to]) => clamp((m - from) / (to - from));
 
 /** Where (m) each thing the coin says starts to roll in (coinWords: the four steps, his words, the reader's), and how long it takes. */
-export const WORD_TURNS = [-.32, .06, .44, .82, 1.2, 1.72], WORD_TURN = .2;
+// (The first as the coin settles in its place, not on its way over from the about: none of the process's words on it
+// while the about's screen is still up.)
+export const WORD_TURNS = [-.02, .3, .62, .92, 1.2, 1.72], WORD_TURN = .2;
 /**
  * What the coin says at `m` (coinWords): `{ from, to, u }`, `u` of the way from saying `from` to saying `to`; null before
  * the first. With motion kept small, each is simply there in its turn.

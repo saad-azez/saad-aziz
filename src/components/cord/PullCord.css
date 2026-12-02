@@ -18,8 +18,8 @@
   position: fixed;
   top: 0;
   right: 0;
-  z-index: 21;
-  width: calc(var(--rail) + 200px);
+  z-index: 31;
+  width: 100%;
   height: 360px;
   pointer-events: none;
   visibility: hidden;
@@ -156,7 +156,6 @@
 @media (max-width: 700px) {
   .cord {
     --cord-length: clamp(96px, 13vh, 132px);
-    width: calc(var(--rail) + 150px);
   }
   .cord__note { display: none; }
 }
@@ -164,3 +163,15 @@
 @media (prefers-reduced-motion: reduce) {
   .cord__neck, .cord__shade, .cord__mouth, .cord__bulb, .cord__sheen, .cord__note { transition: none; }
 }
+
+/* The cone of light under the lamp, and the page's cross-fade when the switch is thrown (lightSweep.js). */
+.cord__cone { fill: url(#cord-cone); }
+.cord__stop--cone { stop-opacity: .34; }
+.cord__stop--cone-mid { stop-opacity: .12; }
+.cord { height: 100vh; }
+::view-transition-old(root),
+::view-transition-new(root) { animation-duration: .7s; animation-timing-function: ease; }
+/* The lamp stays out of the cross-fade: it is live, mid-tug, and a snapshot of it would ghost beside it. */
+.cord { view-transition-name: lamp; }
+::view-transition-old(lamp) { display: none; }
+::view-transition-new(lamp) { animation: none; }

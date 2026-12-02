@@ -1,4 +1,4 @@
-const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
+import { clamp } from '../../lib/math.js';
 
 /** Screen-space wind: +x right, +y up. Pointer speed is viewport-normalized. */
 export default class WindField {

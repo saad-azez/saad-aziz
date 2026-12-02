@@ -46,10 +46,19 @@ vec4 printed(sampler2D map, vec4 rect, vec2 p) {
   vec2 inside = step(vec2(0.), uv) * step(uv, vec2(1.));
   return texture2D(map, uv) * inside.x * inside.y;
 }
+// The page's one lit wall (global.css --lit-wall), worked out the way the browser draws it: each stop mixed in
+// linear light, the stops blended in sRGB, the dark rim laid over the glow. So the sheet tears open onto the
+// very same wall, with no step in tone where it ends.
+vec3 toLin(vec3 c) { return pow(c, vec3(2.2)); }
+vec3 toSrgb(vec3 c) { return pow(max(c, 0.), vec3(1. / 2.2)); }
+vec3 lit(float k) { return toSrgb(mix(toLin(uGround), toLin(uGlow), k)); }
 vec3 sheet(vec2 p) {
-  float t = length((p / uRes - .5) / .75);
-  vec3 colour = t < .65 ? mix(uGlow, uGround, t / .65) : mix(uGround, uEdge, min((t - .65) / .35, 1.));
-  return colour * (1. + (noise(p, 190.).a - .5) * .022);
+  float d = length(p - vec2(.5, .48) * uRes) / (uRes.y / 100.);
+  vec3 base = d < 50. ? mix(lit(.7), lit(.48), d / 50.)
+    : d < 80. ? mix(lit(.48), lit(.25), (d - 50.) / 30.)
+    : mix(lit(.25), uGround, clamp((d - 80.) / 40., 0., 1.));
+  float rim = d < 45. ? 0. : d < 80. ? .3 * (d - 45.) / 35. : mix(.3, .6, clamp((d - 80.) / 35., 0., 1.));
+  return mix(base, uEdge, rim);
 }
 
 void main() {

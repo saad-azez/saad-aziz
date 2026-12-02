@@ -357,12 +357,6 @@ export default function Work() {
 
   return (
     <section className="work work--centre" id="work" ref={rootRef} aria-labelledby="work-title" data-lit={lit} data-dragging={dragging} data-sticker={onSticker} data-link={onLink}
-      onPointerMove={event => {
-        if (event.pointerType !== 'mouse') return;
-        const box = event.currentTarget.getBoundingClientRect();
-        stage.leanTo((event.clientX - box.left) / box.width * 2 - 1, (event.clientY - box.top) / box.height * 2 - 1);
-      }}
-      onPointerLeave={() => stage.leanTo(null, null)}
       onKeyDown={event => {
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
           event.preventDefault();

@@ -3,7 +3,7 @@ import gsap from 'gsap';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { reducedMotion } from '../../brand/motion.js';
 import { WORDMARK } from './wordmark.paths.js';
-import hatUrl from '../../assets/3D/straw_hat.glb?url';
+import { loadHat } from '../hatModel.js';
 import ropeUrl from '../../assets/3D/rope.glb?url';
 import { fitHatToLetter } from './hatFit.js';
 import HatWind from './HatWind.js';
@@ -91,7 +91,7 @@ const HAT_OUTLINE = .62;
 /** The rope's colours, read off the reference drawing. */
 export const ROPE = { high: '#f3d3a1', light: '#dcae74', mid: '#c28b53', dark: '#8a5a2f', groove: '#3a2414', hair: '#6f4424' };
 /** The hat's colours, read off the reference drawing: lit and shaded, and its hatching ink. */
-const HAT = { crown: '#d8c08e', crownShade: '#b3a17b', brim: '#c89e67', brimShade: '#ae8654', band: '#c91d45', bandShade: '#86122f', ink: '#231811' };
+export const HAT = { crown: '#d8c08e', crownShade: '#b3a17b', brim: '#c89e67', brimShade: '#ae8654', band: '#c91d45', bandShade: '#86122f', ink: '#231811' };
 
 /** How far the rope is pressed down at arc length `uDipS`, falling off over `uDipW`. */
 const DIP = /* glsl */ `
@@ -379,14 +379,14 @@ export default class Props {
     this.loaded = Promise.all([new Promise(r => { hatDone = r; }), new Promise(r => { ropeDone = r; })]).then(() => {
       if (!this.disposed && !this.rope && this.ropeSource) this.buildRope();
     });
-    loader.load(hatUrl, gltf => {
+    loadHat().then(hat => {
       if (!this.disposed) {
-        perf.model('straw hat (straw_hat.glb)', gltf.scene);
-        this.buildHat(gltf);
+        perf.model('straw hat (straw_hat.glb)', hat.gltf.scene);
+        this.buildHat(hat);
         if (this.owner.atRest) this.reveal({ instant: reducedMotion, hatInstant: this.owner.instant });
       }
       hatDone();
-    }, undefined, () => hatDone());
+    }, () => hatDone());
     loader.load(ropeUrl, gltf => {
       if (!this.disposed) {
         perf.model('rope (rope.glb)', gltf.scene);
@@ -399,12 +399,10 @@ export default class Props {
 
   /* ----- the hat ----------------------------------------------------- */
 
-  buildHat(gltf) {
-    const mesh = gltf.scene.getObjectByProperty('isMesh', true);
-    if (!mesh) return;
-    const map = mesh.material.map;
-    mesh.material.dispose();
-    mesh.material = new THREE.ShaderMaterial({
+  buildHat({ mesh: source, geometry, map }) {
+    if (!geometry) return;
+    // A mesh of its own round the page's one decoded hat (webgl/hatModel): the footer wears it too.
+    const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
       vertexShader: HAT_VERTEX,
       fragmentShader: HAT_FRAGMENT,
       side: THREE.DoubleSide,
@@ -418,7 +416,8 @@ export default class Props {
         uBand: colour(HAT.band), uBandShade: colour(HAT.bandShade),
         uInk: colour(HAT.ink), uTexel: { value: 1 / (map?.image?.width || 512) },
       },
-    });
+    }));
+    if (source) { mesh.position.copy(source.position); mesh.quaternion.copy(source.quaternion); mesh.scale.copy(source.scale); }
     this.hatMap = map;
 
     // The S wears the open crown: seat the real underside on its curved top.

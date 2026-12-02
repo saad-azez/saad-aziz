@@ -13,12 +13,12 @@ import { coinWords, loadWordsFace, MINE, YOURS } from './coinWords.js';
 import { moreTransition, MORE } from './moreTransition.js';
 import { coinTransition, splitAt, ROW, FLIGHT, CENTRE, STICK } from './coinTransition.js';
 import { aboutTransition, aboutFaces, LINE, ABOUT_SCROLL, WHEEL } from './aboutTransition.js';
-import { markCanvas, morphField, MORPH, isDark, hasMark, COIN_SKILLS, MONOGRAM, PORTRAIT, MESH, ASCII, portraitPhoto, asciiAtlas } from '../coinMarks.js';
+import { markCanvas, morphField, MORPH, isDark, hasMark, COIN_SKILLS, MONOGRAM, PORTRAIT, MESH, ASCII, portraitPhoto, asciiAtlas, PORTRAIT_PLAIN, PORTRAIT_MASK } from '../coinMarks.js';
 import { COIN_LOG, coinLog } from '../coinLog.js';
 import { startTour, stepTour, endTour, tourShown, tourFooting, stationAt, HIGH_TIME, TOSS } from './ropeTour.js';
 import { warmGently, afterLoader, siteSettled } from '../gpuWork.js';
 import { perf } from '../../lib/perf.js';
-import Book, { itemAt, ringSize, VIEW, PAGE_ASPECT, BOOK as MAKE } from './Book.js';
+import Book, { itemAt, ringSize, VIEW, PAGE_ASPECT, COVER_LIFT, BOOK as MAKE } from './Book.js';
 import { coverColours, COVER_STICKER } from './bookCovers.js';
 import { makeJournalCovers, LINKS } from './journal/coverArt.js';
 import Stickers from './journal/Stickers.js';
@@ -26,7 +26,12 @@ import { JOURNAL } from '../../content/journal.js';
 import { landing, stepSpring } from './leafMotion.js';
 import { viewHeight } from '../../lib/viewport.js';
 import { pixelRatio } from '../../lib/device.js';
-import { gliding, scrollToY } from '../../lib/smoothScroll.js';
+import { gliding, scrollToY, catchWheel, wheeling } from '../../lib/smoothScroll.js';
+import { clamp, mix } from '../../lib/math.js';
+import { recoverContext } from '../contextRecovery.js';
+import { onParallax, aim } from '../../lib/parallax.js';
+import { setSectionLanding } from '../../lib/sectionLink.js';
+import CoinLens from './coinLens.js';
 
 /**
  * The stage.
@@ -60,13 +65,15 @@ const SCROLL_PACE = { ROPE: .65, ZOOM: .72, HOLD: 0, SHUT: .8, RECEDE: .55, GAP:
  * and wobbling out (`recoil`: its frequency /s and damping /s), over in an arc
  * (`height`, of a screen) turning end over end and growing, into wherever its
  * place on the card is by then, landing squashed (the last `land` of it).
- * Scrolled back above the about, it hops back onto the rope the same way. The
- * page goes with it each way, once it is in the air (gliding to the card, or
+ * Scrolled back above the about, it hops back onto the rope the same way.
+ * The jump waits for the coin to be standing on a tag, `settled` s after it
+ * landed there (hopDue), so it always leaves from that spot and comes back to it.
+ * The page goes with it each way, once it is in the air (gliding to the card, or
  * back to the end of the work), so it lands as its place arrives;
  * unless something else is gliding the page already (a link to the contact,
  * passing through), when the coin simply goes along.
  */
-const HOP = { time: 1.1, crouch: .18, sag: 24, recoil: [2.3, 5], height: .26, land: .13 };
+const HOP = { time: 1.1, crouch: .18, sag: 24, recoil: [2.3, 5], height: .26, land: .13, settled: .3 };
 
 export const SCROLL = {
   /** The rope leaving the word to become the scrollbar, before anything else moves. */
@@ -103,11 +110,10 @@ const ROW_MAX = 6;
 const WAVE = { turn: .55, stagger: .08 };
 /**
  * The book (its angle is Book.VIEW): how wide a page is at most, in the
- * room's widths and heights; how far it leans toward the pointer (radians);
- * and how much of the way (k) its opening takes, once the window is round it.
+ * room's widths and heights; and how much of the way (k) its opening takes, once the window is round it.
  * Everything it does by hand is one spring (leafMotion.js).
  */
-const BOOK = { width: .8, height: .78, lean: { x: .16, y: .1 }, open: .5 };
+const BOOK = { width: .8, height: .78, open: .5 };
 /**
  * The shut book's way in (coinTransition FLIGHT): it flies up from below the
  * screen (`below` px past its bottom edge), head first and leaning into it,
@@ -154,6 +160,8 @@ const LIFT = { height: 170, flips: 1 };
  * (gateK, GATE).
  */
 const ESCAPE = { struggle: 1.6, slide: .06, pop: 4.5, popTime: .7, grow: .45, settle: .9 };
+/** Once the coin is out, how long (s) the book takes to catch up with a scroll that went back up past it meanwhile. */
+const UNLOCK = .6;
 /** The end of the way (k): the book open, the project in. */
 const K_END = 3;
 /**
@@ -219,15 +227,21 @@ const LIT = { on: .7, off: .9 };
  * how fast), and how much of the way in the rope takes to leave the copy for
  * the edge again, the scrollbar.
  */
-const ABOUT_COIN = { turns: 1, tilt: .26, sway: .07, swaySpeed: .9, rope: .35 };
+const ABOUT_COIN = { turns: 1, rope: .35 };
 /**
  * The reviews' ring round the coin on the card, going: it folds away, all of it, before the coin moves at all.
  * Scrolling on, over the about's FOLD (aboutTransition: after the card's stretch, the coin held just as it is), the
  * fold done `done` of the way through it so the coin is still a moment longer once the ring has gone; the coin
- * jumping back to the rope, by the clock, in `shut` s (it is shut by the time the coin is off the ground). Coming,
- * it opens at `open` /s, easing in.
+ * jumping back to the rope, by the clock, in `shut` s. Coming, the moment the coin lands on the card, it is worn into
+ * being over `open` s (ReviewRing: as the hero's rope is worn away), and once it is `pop` of the way there the card's
+ * words pop up (components/about, data-pop), going again before it does, the same way backwards.
  */
-const RING_GO = { done: .85, shut: .2, open: 2.6 };
+const RING_GO = { done: .85, shut: .45, open: 1.5, pop: .62 };
+/**
+ * Down on the card, the coin turns over to him by itself, by the clock, whether or not the reader scrolls on: a
+ * `wait` s after it lands, over `time` s. (Scrolling on turns it too, aboutTransition `flips`; whichever is further.)
+ */
+const CARD_TURN = { wait: .15, time: 1 };
 /**
  * The ring the coin becomes after the process (stepBand): how far it turns round its own axis with the scroll once it
  * is formed (rad/px), and its outer radius at radius 1 (Band: so the ring is as big as its place).
@@ -235,10 +249,6 @@ const RING_GO = { done: .85, shut: .2, open: 2.6 };
 const BAND = { turn: .0016, outer: 1.04 };
 /** The ring at rest: how it is turned (rad, about y, then x, then z: its opening to the left, leaning right), and round its axis. */
 const BAND_POSE = { euler: [-.32, 1.18, -.5], spin: .4 };
-/** How finely the scroll draws a turn of what the coin says (coinSays). */
-const SAID_STEPS = 60;
-/** A narrow screen (as About.css has it): no ring of reviews round the coin there, they run as a ticker. */
-const narrowScreen = window.matchMedia("(max-width: 600px), (max-aspect-ratio: 4/5)");
 /**
  * The coin in the hand, on the card. A drag turns it over once, to his other
  * side, however hard it is flicked: how far it turns per px dragged, and at
@@ -273,20 +283,20 @@ void main() {
  * photograph's colours (uPhoto: him, cut out of the wall behind him, coinMarks
  * portraitPhoto), so either side is him exactly, seen at a glance:
  *
- *   1  the engineer: set in code, a grid of uCells characters across, each
- *      the colour of his photograph where it stands and the heavier the more
- *      light there is (on a light coin, uOnDark 0, the more dark), over the
- *      photograph itself, dimmed (lightened on a light coin), so from where
- *      it is seen it is his picture, and close to, it is all characters;
+ *   1  the engineer: set in code, a fine grid of uCells characters across,
+ *      the heavier the more light there is (on a light coin, uOnDark 0, the
+ *      more dark), a texture over the photograph itself, sharp, so from where
+ *      it is seen it is plainly his picture, and close to, it is characters;
  *   2  the artist: a low-poly mesh of him, each facet flat, the colour of his
  *      photograph at its middle, a touch lighter or darker than the next as a
- *      modelled surface is, the wire of its edges faint over it.
+ *      modelled surface is, the wire of its edges faint, laid over the
+ *      photograph so his features stay sharp through it.
  */
 const ASCII_RAMP = ASCII.ramp.length.toFixed(1), ASCII_ALL = (ASCII.ramp.length + ASCII.scramble.length).toFixed(1);
 const FACE_FRAGMENT = /* glsl */ `
-uniform vec3 uColor, uShade, uHighlight, uMark, uAsciiInk, uAsciiHot;
+uniform vec3 uColor, uShade, uHighlight, uMark, uAsciiInk, uAsciiHot, uWallDeep, uWallLit;
 uniform float uRoughness, uMarkOpacity, uMode, uOnDark, uCells, uTime, uWipe, uMorph, uGlint;
-uniform sampler2D uMask, uMaskOld, uGlyphs, uPhoto, uMorphA, uMorphB;
+uniform sampler2D uMask, uMaskOld, uGlyphs, uPhoto, uSubject, uMorphA, uMorphB;
 varying vec3 vView, vNormal;
 varying vec2 vUv;
 ${SURFACE_LIGHTING}
@@ -298,10 +308,11 @@ vec4 engineer(vec2 uv) {
   float light = dot(tone.rgb, vec3(.2126, .7152, .0722)), level = mix(1.0 - light, light, uOnDark);
   float index = floor(clamp(level * 1.15, 0.0, 1.0) * (${ASCII_RAMP} - 1.0) + .5);
   float glyph = smoothstep(.08, .55, texture2D(uGlyphs, vec2((index + clamp(local.x, .04, .96)) / ${ASCII_ALL}, local.y)).a);
+  // Over his photograph itself, sharp and as it is, so the face reads at a glance; the characters a fine texture in it,
+  // a little darker (lighter on a dark coin) than the picture where they stand.
   vec4 here = texture2D(uPhoto, uv);
-  vec3 ground = mix(mix(here.rgb, vec3(1.0), .45), here.rgb * .6, uOnDark);
-  vec3 type = mix(tone.rgb * .5, min(tone.rgb * 1.3 + .05, vec3(1.0)), uOnDark);
-  return vec4(mix(ground, type, glyph), here.a);
+  vec3 type = mix(here.rgb * .62, min(here.rgb * 1.25 + .06, vec3(1.0)), uOnDark);
+  return vec4(mix(here.rgb, type, glyph * .55), here.a);
 }
 vec2 jitter(vec2 v) { return v + (vec2(hash(v), hash(v + 17.3)) - .5) * .55; }
 vec3 bary(vec2 p, vec2 a, vec2 b, vec2 c) {
@@ -311,7 +322,7 @@ vec3 bary(vec2 p, vec2 a, vec2 b, vec2 c) {
   return vec3(1.0 - y - z, y, z);
 }
 vec4 artist(vec2 uv) {
-  float n = uCells * 1.9;
+  float n = uCells * 1.7;
   vec2 g = uv * n, c = floor(g);
   vec2 p00 = jitter(c), p10 = jitter(c + vec2(1.0, 0.0)), p01 = jitter(c + vec2(0.0, 1.0)), p11 = jitter(c + vec2(1.0, 1.0));
   // Which of the cell's two triangles (split corner to corner) this is in, and how near its edges.
@@ -322,12 +333,26 @@ vec4 artist(vec2 uv) {
   vec4 tone = texture2D(uPhoto, mid, .5);
   float shade = 1.0 + (hash(c + (first ? .3 : .7)) - .5) * .1;
   float wire = 1.0 - smoothstep(0.0, .045, min(b.x, min(b.y, b.z)));
-  return vec4(tone.rgb * shade * (1.0 - wire * .16), smoothstep(.35, .65, tone.a));
+  // The facets over the photograph, so his features stay sharp through them: modelled, and still him.
+  vec4 here = texture2D(uPhoto, uv);
+  vec3 facet = tone.rgb * shade * (1.0 - wire * .14);
+  return vec4(mix(here.rgb, facet, .55), smoothstep(.35, .65, here.a));
+}
+/**
+ * With PORTRAIT_PLAIN: his photograph, him as he is, and the wall behind him in the site's own colours, whichever
+ * scheme is on (uSubject: where he is; the wall's slats kept, from its own light and dark, laid between the two
+ * tones paint sets: uWallDeep in their shadows, uWallLit on their faces).
+ */
+vec4 photograph(vec2 uv) {
+  vec4 photo = texture2D(uPhoto, uv);
+  float him = texture2D(uSubject, uv).r;
+  float light = dot(photo.rgb, vec3(.2126, .7152, .0722));
+  vec3 wall = mix(uWallDeep, uWallLit, smoothstep(.18, .72, light));
+  return vec4(mix(wall, photo.rgb, him), photo.a);
 }
 vec4 portrait(vec2 uv) {
-  vec4 drawn = uMode < 1.5 ? engineer(uv) : artist(uv);
-  float rim = 1.0 - smoothstep(.002, .005, abs(length(vUv - .5) - .468));
-  return vec4(mix(drawn.rgb, uAsciiInk, rim * (1.0 - drawn.a)), max(drawn.a, rim * .85));
+  // (His photograph, on both sides, or set in code and in polygons: coinMarks PORTRAIT_PLAIN.)
+  ${PORTRAIT_PLAIN ? 'return photograph(uv);' : 'return uMode < 1.5 ? engineer(uv) : artist(uv);'}
 }
 /**
  * The tool's mark. One changed in view (paintFace: off the rope) is printed on: a ring of light runs out from the
@@ -394,7 +419,6 @@ void main() {
 }
 `;
 
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const smootherStep = t => t ** 3 * (t * (t * 6 - 15) + 10);
 
 class DotStage {
@@ -421,8 +445,6 @@ class DotStage {
     /** Whether the book may turn on by itself (components/work: in view, and nobody reading or holding it), and the step it is on. */
     this.autoplay = false;
     this.spin = null;
-    /** The lean toward the pointer, eased: x and y, -1 → 1, and where they are going. */
-    this.lean = { x: 0, y: 0, toX: 0, toY: 0 };
     /** The shut book in the reader's hand: its turn and tip, how fast they are changing, and whether it is held. */
     this.hold = { yaw: HOLD.rest.yaw, tip: HOLD.rest.tip, vYaw: 0, vTip: 0, held: false, facing: true };
     this.holding = false;
@@ -465,7 +487,9 @@ class DotStage {
     this.hop = { phase: 'rope', t: 0, start: null };
     /** How far the ring of reviews round the coin is open (0 → 1, by the clock: it opens once the coin is on the card). */
     this.ringOpen = 0;
-    this.aboutTilt = { x: 0, y: 0, rest: 0 };
+    /** How long the coin has been down on the card (s: CARD_TURN), and how far it was turned as it began to hop back up to the rope. */
+    this.cardClock = 0;
+    this.backFrom = null;
     /** The reader's hand on the coin on the card: its turn and spin, whether held, the pointer over it, a tap's ring. */
     this.coinHand = { angle: 0, spin: 0, held: false, over: false, from: 0, target: null, rest: 0 };
   }
@@ -509,7 +533,18 @@ class DotStage {
       this.paint();
     });
     window.addEventListener('resize', this.handleResize);
+    window.addEventListener('quality', this.handleResize);
     window.addEventListener('pointermove', this.handlePointer, { passive: true });
+    // The page's parallax: drawn again on each step of it (the camera is aimed as it is drawn: aimCamera).
+    this.stopParallax = onParallax(() => { this.renderUntil = Math.max(this.renderUntil ?? 0, performance.now() + 34); });
+    // A context the browser took away and gave back: lay the canvas out again and draw it (contextRecovery.js).
+    this.stopRecovery = recoverContext(this.renderer, () => {
+      if (!this.renderer) return;
+      this.viewW = null;
+      this.lensKey = null;
+      this.handleResize();
+      this.renderUntil = performance.now() + 200;
+    });
     this.handleResize();
     if (this.work) this.setWork(this.work);
     if (this.about) this.setAbout(this.about);
@@ -522,9 +557,14 @@ class DotStage {
     if (!this.renderer) return;
     gsap.ticker.remove(this.tick);
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('quality', this.handleResize);
     window.removeEventListener('pointermove', this.handlePointer);
+    this.stopParallax?.();
+    this.stopRecovery?.();
     this.stopScheme();
     this.masks.forEach(mask => mask.dispose());
+    this.coinLens?.dispose();
+    this.coinLens = null;
     this.masks.clear();
     this.coin.traverse(object => { object.geometry?.dispose(); });
     this.faces.forEach(face => face.material.dispose());
@@ -573,6 +613,9 @@ class DotStage {
    */
   setWork(work) {
     this.work = work;
+    // The work's links (the clock's "Work") land where its book stands shut in the middle, not at the top of its
+    // section, which lies over the hero (workLanding).
+    setSectionLanding('work', work ? () => this.workLanding() : null);
     this.transitionKey = null;
     if (!this.renderer) return;
     COIN_SKILLS.forEach(skill => this.maskFor(skill));
@@ -599,9 +642,10 @@ class DotStage {
     if (!this.renderer || !about) return;
     // What is engraved round the ring the coin becomes, after the process (stepBand).
     if (about.more && this.band && this.band.lines !== about.more.engraving) this.band.engrave(about.more.engraving);
-    // The ring of glass round it on the card (wide screens: on a narrow one the reviews run as a ticker, components/about).
+    // The ring of glass round it on the card (on every screen).
     if (about.ring && !this.ring) {
       this.ring = new ReviewRing(this.coinScene, about.ring);
+      this.ring.onResize = () => this.about?.onRingResize?.();
       this.ring.paint(this.palette);
       this.ring.setView(this.viewW ?? window.innerWidth, this.viewH ?? window.innerHeight);
     }
@@ -681,7 +725,8 @@ class DotStage {
         ready = project === this.active || this.spin.clock >= this.spin.change - HIGH_TIME / 2 - TOSS.crouch;
       }
     }
-    return { project, tools: this.projectTools(project), ready, auto: this.autoplay };
+    // (`stay`: the jump into the about is waiting for it, so it is not tossed on: hopDue.)
+    return { project, tools: this.projectTools(project), ready, auto: this.autoplay, stay: Boolean(this.hop.want) };
   }
 
   /* ----- the book in the hand ------------------------------------- */
@@ -787,7 +832,8 @@ class DotStage {
     // On a sticker already over its seat it comes down on the sticker, a hair higher (Stickers coinOnTop). A sticker
     // pulled from under it makes it tremble; torn free, the coin jolts and rocks back into its seat.
     const stickers = this.book.stickers;
-    const onSticker = stickers?.coinOnTop ? this.book.length * .004 : 0;
+    // (On the sticker itself, as high as it lies, and a hair: Stickers seatLayer.)
+    const onSticker = stickers?.coinOnTop ? this.book.length * (stickers.seatLayer() + .0008) : 0;
     const since = stickers ? (performance.now() - stickers.coinJolt) / 1000 : Infinity;
     // Breaking out: up off the cover, turning over once, and down into its seat again.
     const popping = !reducedMotion && this.escape?.free && since < ESCAPE.popTime;
@@ -897,6 +943,19 @@ class DotStage {
    * waits there, shut, for them to come on again.
    */
   gateK(kRaw, dt) {
+    // The coin fighting its way out from under the stickers: the book stays where it is, shut, whichever way the
+    // reader scrolls, until it is out and they are home (stepEscape).
+    if (this.escape && !this.escape.done && !reducedMotion) { this.gate = { from: Math.max(OPEN.at, kRaw), wait: 0, auto: 0 }; return OPEN.at; }
+    // Let go with the scroll gone back up past the book meanwhile: it eases back to where the scroll is (UNLOCK s).
+    const unlock = this.unlock;
+    if (unlock && kRaw < OPEN.at && !reducedMotion) {
+      unlock.t += dt;
+      const e = smootherStep(clamp(unlock.t / UNLOCK, 0, 1));
+      if (e >= 1) this.unlock = null;
+      this.gate = null;
+      return unlock.from + (kRaw - unlock.from) * e;
+    }
+    this.unlock = null;
     if (kRaw <= OPEN.at || reducedMotion) { this.gate = null; return kRaw; }
     if (this.holdingShut()) { this.gate = { from: kRaw, wait: 0, auto: 0 }; return OPEN.at; }
     const gate = this.gate;
@@ -911,19 +970,28 @@ class DotStage {
   }
 
   /**
-   * As the book starts to open and the coin is flicked off it: if it is
-   * trapped under a sticker on the cover, it struggles (`struggle`,
-   * 0 → 1, read by placeOnBook) for ESCAPE.struggle, then breaks out, the
-   * stickers thrown off it, and lands back in its seat; once the stickers are
-   * home and have been seen to land (ESCAPE.settle) it is `done`, and the book
-   * may open (gateK). Scrolled back up before the book, it all settles.
+   * The coin trapped under the stickers: the book shut, the coin in its seat on the cover under a sticker, and the
+   * reader scrolling, down or up (a sticker let go over it does nothing until then). The book is held where it is
+   * (gateK), whichever way the reader scrolls; the coin struggles (`struggle`, 0 → 1, read by placeOnBook, the book
+   * shaking with it: shakeBook) for ESCAPE.struggle, then breaks out, the stickers thrown off it and back to where
+   * they were first stuck, and it lands back in its seat; once they are home and have been seen to land
+   * (ESCAPE.settle) it is over, the book goes where the scroll has taken it, and it is ready to happen again.
    */
   stepEscape() {
     const stickers = this.book?.stickers;
-    if (!stickers || this.kRaw <= OPEN.at) { this.escape = null; this.struggle = 0; if (stickers) stickers.heave = 0; return; }
+    if (!stickers) return;
     const now = performance.now();
-    // Met on the way past the shut book (not once it has started to open).
-    this.escape ??= { trapped: this.k <= OPEN.at + 1e-6 && this.pose.onBook && stickers.coinTrapped(), free: false, since: now, freeAt: 0, done: false };
+    // Over: the book goes on to where the scroll has got to meanwhile, easing there (gateK `unlock`), not jumping.
+    if (this.escape?.done) { this.escape = null; this.unlock = { from: this.k, t: 0 }; }
+    if (!this.escape) {
+      this.struggle = 0;
+      stickers.heave = 0;
+      // It only fights once the reader scrolls, either way, with it covered: a sticker let go over it just lies there
+      // (and not while one is still in the hand).
+      const shut = this.pose?.onBook && this.pose.stick >= .999 && (this.openDrawn ?? 0) < .02;
+      if (!shut || stickers.drag || Math.abs(this.scrolled ?? 0) < .5 || !stickers.coinTrapped()) return;
+      this.escape = { trapped: true, free: false, since: now, freeAt: 0, done: false };
+    }
     const escape = this.escape;
     if (escape.free && !escape.done && !stickers.flying && now - escape.freeAt > (ESCAPE.popTime + ESCAPE.settle) * 1000) escape.done = true;
     if (!escape.trapped || escape.free) { this.struggle = 0; return; }
@@ -944,9 +1012,9 @@ class DotStage {
 
   /** Whether the coin is on the rope in the copy: the rope there, and the coin landed on it. */
   balancing() {
-    // (Not once it has begun to jump off the rope, nor once it is in the about.)
-    // (The about's screen counts as coming in from .02, the same margin stepHop starts the jump at: no flicker on the line.)
-    return Boolean(this.work?.rope && this.k >= 2 && this.tightrope > .5 && !this.pose.onBook && this.liftNow() >= 1 && this.aboutEnter <= 0 && this.hop.phase === 'rope');
+    // (Not once it has begun to jump off the rope, nor once it is in the about. Until the jump goes it stays on the
+    // rope, the about's screen coming up or not: a toss lands first, so it leaves from its tag: hopDue.)
+    return Boolean(this.work?.rope && this.k >= 2 && this.tightrope > .5 && !this.pose.onBook && this.liftNow() >= 1 && this.hop.phase === 'rope');
   }
 
   /**
@@ -1212,13 +1280,6 @@ class DotStage {
     return !hold.held && turn < HOLD.square && Math.abs(hold.tip - HOLD.rest.tip) < HOLD.square;
   }
 
-  /** The pointer is at `x`, `y` over the work (-1 → 1 each way, 0 in the middle, y down; null when it leaves): the book leans toward it. */
-  leanTo(x, y) {
-    this.lean.toX = x ?? 0;
-    this.lean.toY = y ?? 0;
-    this.renderUntil = performance.now() + 100;
-  }
-
   /** Move the book on by `dt`: the hand, the spring, or its own spin. Returns whether it moved. */
   stepLeaf(dt) {
     const leaf = this.leaf;
@@ -1262,13 +1323,9 @@ class DotStage {
       this.leafMode = 'rest';
       this.rested = 0;
     }
-    const lean = this.lean, ease = reducedMotion ? 1 : 1 - Math.exp(-dt * 5);
-    const leanWas = lean.x + lean.y;
-    lean.x += (lean.toX - lean.x) * ease;
-    lean.y += (lean.toY - lean.y) * ease;
-    const leaning = Math.abs(lean.x + lean.y - leanWas) > 1e-5;
-    return this.leafMode !== 'rest' || leaning;
+    return this.leafMode !== 'rest';
   }
+
 
   /** The reader is over the lamp (`on`): it opens a little wider and glows brighter; off, it settles back. */
   setLit(on) {
@@ -1295,8 +1352,9 @@ class DotStage {
     // Nothing comes nearer than a third of the way: the depth buffer's precision is spent on the book, whose
     // sheets lie a fraction of a pixel apart.
     this.camera.near = distance * .3;
-    this.camera.position.set(width / 2, -height / 2, distance);
-    this.camera.lookAt(width / 2, -height / 2, 0);
+    // (Facing the middle of the screen, turned a little toward the pointer by the page's parallax: aimCamera.)
+    this.cameraPivot = new THREE.Vector3(width / 2, -height / 2, 0);
+    this.aimCamera();
     this.ring?.setView(width, height);
     this.camera.updateProjectionMatrix();
     this.home = null;
@@ -1311,6 +1369,11 @@ class DotStage {
       u.uOnDark.value = dark ? 1 : 0;
       u.uAsciiInk.value.set(dark ? '#c9a15a' : '#25202a');
       u.uAsciiHot.value.set(dark ? '#f0c9d4' : '#87475a');
+      // The wall behind him in the photograph, in the site's colours (FACE_FRAGMENT photograph): by day the page's
+      // pale ground, its slats shadowed in the accent; by night its deep ground, their faces lit in the accent.
+      const { ground, groundEdge, groundRaise, accent } = this.palette, tone = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t);
+      if (dark) { u.uWallDeep.value.copy(tone(ground, accent, .5)); u.uWallLit.value.copy(tone(groundRaise, accent, .08)); }
+      else { u.uWallDeep.value.copy(tone(groundEdge, accent, .12)); u.uWallLit.value.copy(tone(groundRaise, accent, .4)); }
     });
     this.row?.coins.forEach(coin => coin.faces.forEach(face => paintSolid(face.material, this.palette)));
     this.book?.paint(this.palette);
@@ -1344,7 +1407,10 @@ class DotStage {
     const photo = new THREE.CanvasTexture(portraitPhoto());
     photo.colorSpace = THREE.SRGBColorSpace;
     portraitPhoto(redraw(photo));
-    this.asciiTextures = [glyphs, photo];
+    // (Where he is in it, for the wall to be set in the site's colours. Data, not colour.)
+    const subject = new THREE.TextureLoader().load(PORTRAIT_MASK, () => { this.renderUntil = performance.now() + 100; });
+    subject.colorSpace = THREE.NoColorSpace;
+    this.asciiTextures = [glyphs, photo, subject];
     this.faces = [0, 1].map(side => {
       const material = new THREE.ShaderMaterial({
         vertexShader: LIT_VERTEX,
@@ -1359,7 +1425,8 @@ class DotStage {
           uMask: { value: this.blankMask() }, uMaskOld: { value: this.blankMask() }, uWipe: { value: 1 },
           uMorphA: { value: this.blankMask() }, uMorphB: { value: this.blankMask() }, uMorph: { value: 0 }, uGlint: { value: 0 },
           uMode: { value: 0 }, uOnDark: { value: 0 }, uCells: { value: 42 }, uTime: { value: 0 },
-          uGlyphs: { value: glyphs }, uPhoto: { value: photo },
+          uGlyphs: { value: glyphs }, uPhoto: { value: photo }, uSubject: { value: subject },
+          uWallDeep: { value: new THREE.Color() }, uWallLit: { value: new THREE.Color() },
           uAsciiInk: { value: new THREE.Color() }, uAsciiHot: { value: new THREE.Color() },
         },
       });
@@ -1464,7 +1531,6 @@ class DotStage {
       const n = Math.max(wave.from.length, wave.to.length);
       if (wave.t >= WAVE.turn + WAVE.stagger * (n - 1)) { row.tools = wave.to; row.wave = wave = null; }
     }
-    const mix = (a, b, t) => a + (b - a) * t;
     const out = [];
     for (let i = 0; i < ROW_MAX; i++) {
       if (wave) {
@@ -1579,14 +1645,34 @@ class DotStage {
       // (Drawn again once its face is in.)
       loadWordsFace().then(() => { this.saidKey = null; this.renderUntil = performance.now() + 100; });
     }
-    const moving = turn && turn.u < 1, u = moving ? Math.round(turn.u * SAID_STEPS) / SAID_STEPS : 1;
-    const key = `${moving ? turn.from : ''}|${turn ? turn.to : -1}|${u}|${ground}`;
+    const moving = turn && turn.u < 1;
+    // Changing: the old saying goes out through the lens over the first half of the turn and the new one comes in
+    // through it over the second (coinLens); the first saying, with nothing before it, comes in over the whole turn.
+    let say = turn ? turn.to : -1, lensAt = 1;
+    if (moving) {
+      if (turn.from < 0) lensAt = turn.u;
+      else if (turn.u < .5) { say = turn.from; lensAt = 1 - turn.u * 2; } else lensAt = (turn.u - .5) * 2;
+    }
+    const key = `${say}|${ground}`;
     if (key !== this.saidKey) {
       this.saidKey = key;
-      coinWords(texture.image, ground, turn ? turn.from : -1, turn ? turn.to : -1, u);
+      coinWords(texture.image, ground, -1, say, 1);
       texture.needsUpdate = true;
+      this.lensKey = null;
     }
-    return texture;
+    if (lensAt >= 1 || say < 0) return texture;
+    this.coinLens ??= new CoinLens(texture.image.width);
+    // (The lens eases itself, as in the reference: coinLens.)
+    const eased = lensAt;
+    // Drawn by the stage's own render, first thing (render): a frame that drew only into the lens's texture would be
+    // shown as the canvas is, which the browser has cleared since the last frame, and the coin would be gone for it.
+    const lensKey = `${key}|${eased.toFixed(4)}`;
+    if (lensKey !== this.lensKey) {
+      this.lensKey = lensKey;
+      this.lensDue = { texture, eased, seed: say * 7.31, ink: ground };
+      this.renderUntil = Math.max(this.renderUntil ?? 0, performance.now() + 34);
+    }
+    return this.coinLens.texture;
   }
 
   /**
@@ -1655,6 +1741,17 @@ class DotStage {
    * way (0 on the letter, 1 the work in view, 2 settled in the work). A future
    * following section can opt into a fold; the current page keeps it open.
    */
+  /**
+   * Where on the page (px) the work is in view: the scroll at which the book has flown in and stands shut in the
+   * middle of the screen, the coin in its seat on the cover, a few px short of `progress` k 2 (OPEN.at), so it has not
+   * begun to open and its stickers can be handled. Null before the work is measured.
+   */
+  workLanding() {
+    if (!this.work) return null;
+    const { top, vh } = this.work;
+    return Math.round(top + SCROLL.ROPE * vh + SCROLL.START + (SCROLL.ZOOM + SCROLL.HOLD + SCROLL.SHUT) * vh - 6);
+  }
+
   progress(scroll, vh) {
     const { top, height } = this.work;
     const s = scroll - top - SCROLL.ROPE * vh;
@@ -1675,7 +1772,7 @@ class DotStage {
 
   engage() {
     // The coin carries on from exactly where the dot was: its turn (so its
-    // faces), and the angle the pointer's parallax had it seen at.
+    // faces).
     this.heroSkill = this.hero.skillCoin?.snapshot();
     this.seal.shown = null;
     const start = this.heroSkill?.angle ?? 0;
@@ -1702,6 +1799,14 @@ class DotStage {
     const home = this.home ?? this.hero.dotPoint();
     this.setTransition(coinTransition(0, { home }, reducedMotion));
     this.row?.coins.forEach(coin => { coin.group.visible = false; });
+    // The sections below put away what they show too: once disengaged the frame returns before their steps
+    // (stepProcess, stepBand), so a jump from deep in the page to the top would leave the puzzle or the ring drawn
+    // over the hero.
+    if (this.puzzle) this.puzzle.group.visible = false;
+    this.processOn = false;
+    this.ring?.hide();
+    if (this.band?.group.visible) this.band.hide();
+    this.bandOn = false;
     // Draw the empty frame now: the scroll may already have stopped, and a
     // coin left painted on this canvas would sit beside the letter's own dot.
     this.renderUntil = performance.now() + 100;
@@ -1775,7 +1880,6 @@ class DotStage {
     const { size: shutSize, cy: shutCentre } = this.shutBox();
     const fit = this.fitBook(room);
     this.book.setSize(shutSize + (fit.width - shutSize) * turn);
-    const lean = reducedMotion ? { x: 0, y: 0 } : this.lean;
     // The entry: it flies up from below the screen, head first and leaning into it, fast off the mark and
     // slowing as it arrives, turning and banking, and straightens as it comes to a stop; its pages fan with the
     // motion (Book's ajar and riffle) and settle as it comes to rest.
@@ -1784,15 +1888,15 @@ class DotStage {
     const rise = reducedMotion ? 1 : 1 - (1 - flight) ** 3;
     const bank = reducedMotion ? 0 : ENTRY.bank * Math.sin(Math.PI * 2 * flight) * (1 - flight);
     // Shut, it stands as a book stands, spine on the left, the front cover to the reader, in the reader's hand
-    // (turned and tipped about its own middle), leaning a little toward the pointer.
+    // (turned and tipped about its own middle).
     const q = this._q ??= new THREE.Quaternion(), qOpen = this._qOpen ??= new THREE.Quaternion();
     const euler = this._euler ??= new THREE.Euler();
     const hand = this._hand ??= new THREE.Quaternion(), step = this._step ??= new THREE.Quaternion();
     hand.setFromEuler(euler.set(this.hold.tip + nod, 0, 0)).multiply(step.setFromEuler(euler.set(0, this.hold.yaw + sway, 0)));
-    q.setFromEuler(euler.set(ENTRY.pitch * entry + lean.y * .1, ENTRY.yaw * entry + lean.x * .18, ENTRY.roll * entry + bank))
+    q.setFromEuler(euler.set(ENTRY.pitch * entry, ENTRY.yaw * entry, ENTRY.roll * entry + bank))
       .multiply(hand).multiply(UPRIGHT);
     // Open, at the open book's angle, as it has always been (Book.VIEW).
-    qOpen.setFromEuler(euler.set(VIEW.pitch + lean.y * BOOK.lean.y, VIEW.yaw + lean.x * BOOK.lean.x, VIEW.roll));
+    qOpen.setFromEuler(euler.set(VIEW.pitch, VIEW.yaw, VIEW.roll));
     const middle = this._middle ??= new THREE.Vector3();
     middle.set(0, this.book.length * (1 + MAKE.cover.overhang - MAKE.cover.lip) / 2, 0).applyQuaternion(q);
     const pin = this.pinOffset(scroll);
@@ -1977,8 +2081,21 @@ class DotStage {
   }
 
   /** The book, the coin, then the rope over them, each with a fresh depth buffer. */
+  /**
+   * The camera, from in front of the middle of the screen, turned round it a little toward the pointer (lib/parallax):
+   * the whole stage (the book, the coin wherever it is, the puzzle) is seen from that angle. The plane z = 0 still
+   * meets the screen at its middle, so what sits on the page's own places stays on them; what stands out of it turns.
+   */
+  aimCamera() {
+    if (!this.cameraPivot) return;
+    aim(this.camera, this.cameraPivot, this.distance);
+  }
+
   render() {
     this.renderCount = (this.renderCount ?? 0) + 1;
+    this.aimCamera();
+    // What the coin says, through its lens, if that changed since the last frame (coinSays).
+    if (this.lensDue) { const { texture, eased, seed, ink } = this.lensDue; this.lensDue = null; this.coinLens.draw(this.renderer, texture, eased, seed, ink); }
     let drawn = 0;
     const count = () => { drawn += this.renderer.info.render.calls; };
     this.renderer.clear();
@@ -1996,10 +2113,19 @@ class DotStage {
       count();
       this.renderer.setScissorTest(false);
     }
+    // The coin turns with the book while it is on it; off it, as it comes onto the tightrope, it keeps as still as the
+    // rope it stands on (below), or the parallax would lift it off the rope.
+    const coinTurn = this.pose?.onBook ? 1 : 1 - (this.tightrope ?? 0);
+    if (this.cameraPivot && coinTurn < 1) aim(this.camera, this.cameraPivot, this.distance, coinTurn);
     this.renderer.render(this.coinScene, this.camera);
     count();
     this.renderer.clearDepth();
+    // The rope stays still on the screen, always, as the page's own controls do (the camera straight on for it): as
+    // the scrollbar at the edge, and as the tightrope in the project's copy, where its ends are tied to the posts,
+    // which are the page's own (Work.css .work__tools::before, ::after). Turned with the parallax, it came off them.
+    if (this.cameraPivot) aim(this.camera, this.cameraPivot, this.distance, 0);
     this.renderer.render(this.uiScene, this.camera);
+    this.aimCamera();
     count();
     // Nothing on it: a full-screen sheet of nothing the browser need not blend over the page.
     const empty = drawn === 0;
@@ -2055,14 +2181,8 @@ class DotStage {
     this.paintFace(this.faces[1 - facing], pose.face ?? MONOGRAM);
     this.faces.forEach(side => { side.material.uniforms.uMarkOpacity.value = 1; });
     this.spinner.rotation.y = pose.spin;
-    // At rest it leans toward the pointer, and sways a little by itself.
-    const tilt = this.contactTilt ??= { x: 0, y: 0, rest: 0 };
-    tilt.rest += ((pose.rest && !reducedMotion ? 1 : 0) - tilt.rest) * (1 - Math.exp(-dt * 3));
-    const ease = 1 - Math.exp(-dt * 5), W = this.viewW || window.innerWidth;
-    tilt.y += (clamp((this.pointer.x - x) / (W * .35), -1, 1) * ABOUT_COIN.tilt * tilt.rest - tilt.y) * ease;
-    tilt.x += (clamp((this.pointer.y - y) / (vh * .35), -1, 1) * ABOUT_COIN.tilt * tilt.rest - tilt.x) * ease;
-    const t = performance.now() / 1000 * ABOUT_COIN.swaySpeed, sway = ABOUT_COIN.sway * tilt.rest;
-    this.aligner.rotation.set(pose.tiltX + tilt.x + sway * Math.sin(t * 1.3 + .5) * .6, pose.tiltY + tilt.y + sway * Math.sin(t), 0);
+    // Held still at rest: only the contact's own pose turns it (nothing moves by itself, nor follows the pointer).
+    this.aligner.rotation.set(pose.tiltX, pose.tiltY, 0);
     return true;
   }
 
@@ -2248,7 +2368,7 @@ class DotStage {
   /** Tell components/about what the page shows (aboutTransition), when that changes. */
   reportAbout(state) {
     // (How far through the five years finer than the rest: the page sets its words and the coin's trail by it.)
-    const key = [state.enter, state.title, state.lede, state.card, state.line, state.lineIn, state.lineOut, state.stopOn]
+    const key = [state.enter, state.title, state.lede, state.card, state.line, state.lineIn, state.lineOut, state.stopOn, state.pop ?? 0]
       .map(value => value.toFixed(4)).join('|') + '|' + state.along.toFixed(5);
     if (key === this.aboutKey) return;
     this.aboutKey = key;
@@ -2278,7 +2398,7 @@ class DotStage {
    */
   stepAbout(dt, scroll) {
     const about = this.about, coin = this.coin;
-    if (!about || (this.aboutEnter <= 0 && this.hop.phase === 'rope')) {
+    if (!about || (this.hop.phase === 'rope' && !this.hopDue())) {
       // On the rope (on the pinned work's screen, without the pin): where it will jump from.
       // (On its feet there: not where a toss has it in the air.)
       if (coin.visible) this.aboutFrom = this.work?.rope && this.ropeLine() && (this.tour || this.seat) ? this.ropeStand()
@@ -2288,6 +2408,8 @@ class DotStage {
       this.aboutCame = this.aboutTurned = this.hopMarks = null;
       if (!this.tour) this.faces.forEach(mesh => { mesh.rotation.z = 0; });
       this.ring?.hide();
+      this.ringOpen = 0;
+      this.cardClock = 0;
       this.reportAbout(aboutTransition(-1, about?.stops ?? 1, reducedMotion));
       return true;
     }
@@ -2295,8 +2417,25 @@ class DotStage {
     const vh = about.vh, n = about.stops;
     const q = clamp((scroll - about.top) / vh, 0, (about.height - vh) / vh) + this.aboutEnter - 1;
     const state = aboutTransition(q, n, reducedMotion);
-    const mix = (a, b, t) => a + (b - a) * t;
     const { card, line } = about;
+    // (Still down on the card as its screen begins to go back down the page: it is on the card until the hop takes it.)
+    if (state.seg === 'jump' && this.hop.phase === 'card') Object.assign(state, { seg: 'card', e: 0 });
+    // Down on the card, it turns over to him by itself (CARD_TURN), so his sides, the ring and the words under it all
+    // come without another scroll.
+    this.cardClock = this.hop.phase !== 'card' ? 0 : state.seg === 'card' ? this.cardClock + dt : this.cardClock;
+    if (state.seg === 'card') {
+      const turn = reducedMotion ? (this.cardClock > 0 ? 1 : 0) : smootherStep(clamp((this.cardClock - CARD_TURN.wait) / CARD_TURN.time, 0, 1));
+      state.flips = Math.max(state.flips, turn);
+    }
+    // The reviews' ring: worn into being the moment the coin is down on the card (and staying as it turns between his
+    // sides and as it goes over to the five years, where it folds with the scroll), worn away again as the coin goes
+    // back up to the rope. By the clock, steadily, so it plays the same both ways.
+    const ringWant = this.hop.phase === 'card' && (state.seg === 'card' || state.seg === 'toLine') ? 1 : 0;
+    this.ringOpen = reducedMotion ? ringWant
+      : ringWant ? Math.min(1, this.ringOpen + dt / RING_GO.open) : Math.max(0, this.ringOpen - dt / RING_GO.shut);
+    // The card's words, once the ring is nearly there: they pop up (and go before it does).
+    state.pop = this.ringOpen >= RING_GO.pop ? 1 : 0;
+    state.lede = Math.min(state.lede, state.pop);
     this.reportAbout(state);
     // The about's screen: coming up from below (its top's distance down the screen), pinned (0), or scrolled away.
     const offset = clamp(scroll, about.top, about.top + about.height - vh) - scroll;
@@ -2385,10 +2524,22 @@ class DotStage {
     // On the card, once it has turned over to the portrait, it is the reader's to spin (stepHand): its two sides
     // are the two sides of Saad, his face in code (the engineer) and his face in polygons (the artist).
     const inHand = state.seg === 'card' && state.flips >= 1 - 1e-3 && !hopped;
+    this.coinInHand = inHand && state.e < 1;
+    // (A tap kept for once it is his to turn lapses if the coin leaves the card first.)
+    if (this.hop.phase !== 'card' || state.seg !== 'card') this.coinHand.queued = false;
     const spun = this.stepHand(dt, inHand, state.e);
-    const turned = state.flips + spun / Math.PI;
+    let turned = state.flips + spun / Math.PI;
+    // Hopping back up to the rope, it turns back from whichever of his sides was up to the tool it came with as it
+    // crouches, so it leaves showing that, as it does on the way here.
+    const back = this.hop.phase === 'down';
+    if (back) {
+      this.backFrom ??= turned;
+      Object.assign(this.coinHand, { angle: 0, target: 0, spin: 0, held: false, rest: 0 });
+      turned = reducedMotion ? 0 : this.backFrom * (1 - smootherStep(clamp(this.hop.t / HOP.crouch, 0, 1)));
+    } else this.backFrom = null;
     const base = this.flip.angle, at = Math.floor(turned + 1e-6);
-    const face = i => (inHand ? (mod(i - 1, 2) === 0 ? PORTRAIT : MESH) : list[clamp(i, 0, list.length - 1)]);
+    const his = i => (mod(i - 1, 2) === 0 ? PORTRAIT : MESH);
+    const face = i => (inHand || (back && i >= 1) ? his(i) : list[clamp(i, 0, list.length - 1)]);
     const front = Math.round(base / Math.PI) + at;
     if (hopped && turned < 1e-3) {
       // Tossed between the rope and the card, it turns up another tool, as a toss on the rope does: over into the
@@ -2407,7 +2558,7 @@ class DotStage {
       this.hopMarks = null;
       this.faces.forEach(mesh => { mesh.rotation.z = 0; });
       this.paintFace(this.faces[mod(front, 2)], face(at));
-      this.paintFace(this.faces[mod(front + 1, 2)], state.seg === 'jump' || hopped ? face(at) : face(at + 1));
+      this.paintFace(this.faces[mod(front + 1, 2)], !back && (state.seg === 'jump' || hopped) ? face(at) : face(at + 1));
     }
     this.faces.forEach(side => {
       side.material.uniforms.uMarkOpacity.value = 1;
@@ -2433,36 +2584,39 @@ class DotStage {
     // The reviews' ring round it: opening out from behind it once it has landed on the card and turned over to him, and folding back into
     // it as it leaves (for the five years, or back up to the rope), wherever it is.
     if (this.ring) {
-      const scrolled = scroll - (this.ringScroll ?? scroll);
-      this.ringScroll = scroll;
-      // (Not until the coin has turned over to him: while it still shows the tool it came off the rope with, no ring.
-      // Once it has, it stays open as he turns between his two sides, and folds away as the coin leaves the card.)
-      const shown = (state.seg === 'card' && state.flips >= 1 - 1e-3) || state.seg === 'toLine';
-      const want = this.hop.phase === 'card' && shown ? 1 : 0;
-      // (Opening eases in; shutting is over in a moment, at a steady pace, with no long tail left round a coin already gone.)
-      this.ringOpen = reducedMotion ? want
-        : want ? this.ringOpen + (1 - this.ringOpen) * (1 - Math.exp(-dt * RING_GO.open)) : Math.max(0, this.ringOpen - dt / RING_GO.shut);
       // (Folding with the scroll over FOLD, the coin held still on the card, so it has gone before the coin moves at all.)
       const leaving = smootherStep(clamp((q - ABOUT_SCROLL.CARD) / (ABOUT_SCROLL.FOLD * RING_GO.done), 0, 1));
       const open = this.ringOpen * (1 - leaving);
-      if (narrowScreen.matches || open < .001) this.ring.hide();
-      else this.ring.place({
-        x, y, r, open, dt, scrolled,
-        spin: this.coinHand.spin, pointer: this.pointer, camera: this.camera, dpr: this.renderer.getPixelRatio(),
-      });
+      if (open < .001) this.ring.hide();
+      else this.ring.place({ x, y, r, open, dt, dpr: this.renderer.getPixelRatio(), camera: this.camera });
     }
 
-    // At rest on the card it sways a little by itself and leans toward the pointer.
-    const tilt = this.aboutTilt, ease = 1 - Math.exp(-dt * 4);
-    const resting = !reducedMotion && state.seg === 'card' ? 1 : 0;
-    tilt.rest += (resting - tilt.rest) * (1 - Math.exp(-dt * 2.5));
-    const W = this.viewW || window.innerWidth;
-    tilt.y += (clamp((this.pointer.x - x) / (W * .4), -1, 1) * ABOUT_COIN.tilt * tilt.rest - tilt.y) * ease;
-    tilt.x += (clamp((this.pointer.y - y) / (vh * .4), -1, 1) * ABOUT_COIN.tilt * tilt.rest - tilt.x) * ease;
-    const t = performance.now() / 1000 * ABOUT_COIN.swaySpeed;
-    const sway = ABOUT_COIN.sway * tilt.rest;
-    this.aligner.rotation.set(TAU * ABOUT_COIN.turns * leap + tilt.x + sway * Math.sin(t * 1.3 + .5) * .6, tilt.y + sway * Math.sin(t), 0);
+    // Held still on the card: only its leap turns it (nothing moves by itself, nor follows the pointer).
+    this.aligner.rotation.set(TAU * ABOUT_COIN.turns * leap, 0, 0);
     return true;
+  }
+
+  /**
+   * Whether the hop off the rope into the about goes this frame. The reader has scrolled on past the end of the work
+   * (`want`, kept until they scroll back up or the about's screen has gone again), and the coin is on its feet at a
+   * tag, a moment after landing there: a toss in the air comes down first, so it always leaves from the very spot on
+   * the rope it stood at, and (stepHop) comes back down onto that spot. Scrolled all the way in, it goes at once.
+   */
+  hopDue() {
+    const hop = this.hop, enter = this.aboutEnter, moved = this.scrolled ?? 0;
+    if (enter <= 0 || moved < 0) {
+      hop.want = false;
+      if (hop.caught) { hop.caught = false; catchWheel(false); }
+    } else if (enter > .02 && moved > 0 && gliding() !== 'hop' && !hop.want) {
+      hop.want = true;
+      // Sent there by the wheel, however hard: the page stops where it is and the wheel does nothing more until the
+      // coin is down on the card (stepHop), so a flick can never carry the page on past the about. (Flung past its top
+      // already, the hop takes the page back to it.)
+      if (!reducedMotion && !gliding() && wheeling()) { hop.caught = true; catchWheel(true); }
+    }
+    if (enter >= 1) return true;
+    const tour = this.tour;
+    return Boolean(hop.want && (!tour || (tour.phase === 'stand' && tour.t >= HOP.settled)));
   }
 
   /**
@@ -2482,12 +2636,14 @@ class DotStage {
     // off the card, or above it already). The page is taken there once the coin is in the air (not if something
     // else is gliding it already).
     const other = gliding(), ours = other === 'hop', take = !reducedMotion && !other;
-    if ((was === 'rope' || was === 'down') && (enter >= 1 || (enter > .02 && moved > 0 && !ours))) {
-      Object.assign(hop, { phase: 'up', heading: 'card', t: was === 'down' ? 1 - hop.t : 0, launch: null, page: enter < 1 && take ? about.top : null });
+    // (Off the rope only once hopDue says so: stepAbout asks it before coming here.)
+    if (was === 'rope' || (was === 'down' && (enter >= 1 || (enter > .02 && moved > 0 && !ours)))) {
+      Object.assign(hop, { phase: 'up', heading: 'card', t: was === 'down' ? 1 - hop.t : 0, launch: null, page: (enter < 1 || hop.caught) && take ? about.top : null });
     } else if ((was === 'up' || was === 'card') && (enter <= 0 || (enter < .98 && moved < 0 && !ours))) {
       // From where it was last drawn (kept on the screen: its place on the card may be scrolled away below already).
+      if (hop.caught) { hop.caught = false; catchWheel(false); }
       const last = this.aboutPose ?? target, start = { x: last.x, y: Math.min(last.y, vh - last.r * .6), r: last.r };
-      Object.assign(hop, { phase: 'down', heading: 'rope', t: was === 'up' ? 1 - hop.t : 0, start, launch: null, page: enter > 0 && take ? about.top - about.vh : null });
+      Object.assign(hop, { phase: 'down', heading: 'rope', want: false, t: was === 'up' ? 1 - hop.t : 0, start, launch: null, page: enter > 0 && take ? about.top - about.vh : null });
     }
     if (reducedMotion && hop.phase !== 'rope' && hop.phase !== 'card') hop.phase = hop.phase === 'up' ? 'card' : 'rope';
     const { phase } = hop;
@@ -2495,7 +2651,6 @@ class DotStage {
     this.ropeAway = phase === 'rope' ? 0 : 1;
     if (phase === 'rope' || phase === 'card') return null;
     const t = hop.t = Math.min(1, hop.t + dt / HOP.time);
-    const mix = (p, q, k) => p + (q - p) * k;
     // Off the ground: the page goes now, to arrive as the coin lands.
     if (hop.page != null && t >= HOP.crouch) {
       const ease = k => (k < .5 ? 4 * k * k * k : 1 - (2 - 2 * k) ** 3 / 2);
@@ -2543,7 +2698,11 @@ class DotStage {
         pose = flight(hop.launch, home, target, (t - HOP.crouch) / (1 - HOP.crouch));
       }
       this.ropeAway = smootherStep(clamp((t - .3) / .4, 0, 1));
-      if (t >= 1) hop.phase = 'card';
+      if (t >= 1) {
+        hop.phase = 'card';
+        // (Down on the card: the wheel is the reader's again, once a flick's tail has died away.)
+        if (hop.caught) { hop.caught = false; catchWheel(false); }
+      }
     } else {
       // Back: a crouch where it is, then over onto the rope (back under it before it lands).
       const live = { x: from.x, y: seat(TIGHTROPE.weight), r: from.r };
@@ -2580,10 +2739,13 @@ class DotStage {
     const hand = this.coinHand;
     if (hand.held && inHand) return hand.angle;
     hand.held = false;
-    const settling = inHand && e < .9;
+    // (Its own until the ring round it starts to fold away: `e` 1, the end of the card's stretch.)
+    const settling = inHand && e < 1;
     // Home to the portrait (a whole turn), off the card; on it, the face it was left for (or the nearest).
     if (!settling) { hand.target = Math.round(hand.angle / TAU) * TAU; hand.rest = 0; }
     hand.target ??= Math.round(hand.angle / Math.PI) * Math.PI;
+    // A tap that came while it was still turning over to him after landing: it goes over now that it is there.
+    if (settling && hand.queued) { hand.queued = false; this.coinTap(); }
     if (settling && !reducedMotion && !hand.over) {
       hand.rest += dt;
       if (hand.rest >= HAND.every) {
@@ -2644,10 +2806,32 @@ class DotStage {
     this.coinHand.over = Boolean(at);
   }
 
+  /** components/about: how far below the foot of a coin of radius `r` on the card the ring of reviews reaches (px). */
+  ringBelow(r) {
+    return this.ring && this.camera ? this.ring.below(r, this.camera) : 0;
+  }
+
+  /** components/about: whether the ring of reviews round the coin is under the pointer (screen px), to take hold of. */
+  ringAt(x, y) {
+    return Boolean(this.ring?.at({ x, y }, this.camera));
+  }
+
+  /** components/about: the ring taken hold of, dragged `px` across the screen, and let go moving at `pxPerSecond`. */
+  ringGrab() { this.ring?.grab(); this.renderUntil = performance.now() + 100; }
+
+  ringDrag(px) { this.ring?.drag(px); this.renderUntil = performance.now() + 100; }
+
+  ringLet(pxPerSecond) { this.ring?.release(pxPerSecond); this.renderUntil = performance.now() + 1500; }
+
+  /** components/about: the pointer resting on the ring (a pane under it), or not: it eases to a stop to be read. */
+  ringPoint(on) { this.ring?.point(on); }
+
   /** A tap on the coin: it turns over to his other side (a flick, settled there by stepHand). */
   coinTap() {
     const hand = this.coinHand;
     hand.held = false;
+    // (Tapped before it is the reader's to turn, still turning over to him after landing: kept for then, stepHand.)
+    if (!this.coinInHand) { hand.queued = true; return; }
     hand.target = (hand.target ?? Math.round(hand.angle / Math.PI) * Math.PI) + Math.PI;
     hand.spin = HAND.tap;
     hand.rest = HAND.every - HAND.after;
@@ -2655,11 +2839,11 @@ class DotStage {
 
   /**
    * The faces' live part, this frame: the clock (the melting marks run on it), and how many characters across his
-   * face in code is, for the coin's size on the card (about 7px a character: fine enough for his picture to be exact,
-   * still big enough to be seen as type).
+   * face in code is, for the coin's size on the card (about 5px a character: fine, so the characters are a texture
+   * in his picture and never hide it).
    */
   stepAscii(dt, inHand, card) {
-    const now = performance.now(), cells = clamp(Math.round(card.r * 2 / 7), 34, 64);
+    const now = performance.now(), cells = clamp(Math.round(card.r * 2 / 5), 44, 90);
     for (const face of this.faces) {
       const u = face.material.uniforms;
       u.uTime.value = now / 1000;
@@ -2890,12 +3074,14 @@ class DotStage {
       // In its seat only once it has landed there (not on its way down onto it, nor flicked off as the book opens).
       this.stepEscape();
       const seated = Boolean(this.pose.onBook && this.pose.stick >= .999 && (this.pose.lift <= .001 || (this.escape?.trapped && !this.escape.free)));
-      // Its faces stand faceZ of its radius off its middle, and its middle as far off the board: so its face twice that;
-      // the sticker clears it by a pixel or two (the coin's face is drawn pulled toward the camera, its polygon offset).
-      // (With room to spare for a phone's coarser depth buffer.) Fighting under them, the bump slides with it.
+      // Its faces stand faceZ of its radius off its middle, and its middle as far off the board: so its face twice that,
+      // over the hair it lies off the board (COVER_LIFT), measured from the board under its middle — it is flat; the
+      // board bows (the sticker shader takes that floor over the coin). The sticker lies right on that face, not above it: what keeps it in front of the face, on any screen's depth
+      // buffer, is its own layer (a hair, Stickers uLayer) and its polygon offset, stronger than the face's (Stickers).
+      // A clearance here showed: tilted, the sticker floated off the coin. Fighting under them, the bump slides with it.
       const face = Math.abs(this.faces[0].position.z) * 2 * radius, slid = this.coinSlide() * radius;
       this.book.stickers.setCoin(COVER_STICKER.u * across - lip + slid * Math.sin(COVER_STICKER.a),
-        COVER_STICKER.v * 2 * half - half - slid * Math.cos(COVER_STICKER.a), radius, face * 1.06 + .012, seated);
+        COVER_STICKER.v * 2 * half - half - slid * Math.cos(COVER_STICKER.a), radius, face + COVER_LIFT, seated);
     }
     // On the book: sticking to the cover, lying on it, flicked off it (placeOnBook).
     if (this.pose.onBook && this.coverPose && this.book.group.visible) {
@@ -2930,3 +3116,8 @@ class DotStage {
 
 /** The one stage. Mounted by components/stage, fed by the hero and the journey. */
 export const stage = new DotStage();
+
+// (In development: the stage is one live object the page's sections all hold, so an edit to it, or to anything it
+// draws with, reloads the page rather than swapping in a second stage the sections would talk to while the first
+// one still draws.)
+if (import.meta.hot) import.meta.hot.accept(() => window.location.reload());

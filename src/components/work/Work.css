@@ -167,11 +167,10 @@
 .work__tools { --n: 1; position: relative; height: 2.9em; padding: 0; margin: 0; list-style: none; font-size: 11px; opacity: var(--details-reveal, 0); }
 .work__tools[data-many="true"] { height: 4.55em; }
 /* The posts the rope is tied to, at its two ends: a pole with a knob on top, a little above the rope. */
-.work__tools::before, .work__tools::after { content: ''; position: absolute; top: -12px; bottom: 4px; width: 7px;
-  background: radial-gradient(circle at 50% 3.5px, var(--ink-3) 0 3px, transparent 3.5px), linear-gradient(var(--ink-3), var(--ink-3)) 50% 0 / 2px 100% no-repeat;
-  opacity: .7; }
-.work__tools::before { left: -3.5px; }
-.work__tools::after { right: -3.5px; }
+.work__tools::before, .work__tools::after { content: ''; position: absolute; top: -15px; bottom: 2px; width: 10px;
+  background: radial-gradient(circle at 50% 5px, var(--ink-2) 0 4.5px, transparent 5px), linear-gradient(var(--ink-2), var(--ink-2)) 50% 0 / 3px 100% no-repeat; }
+.work__tools::before { left: -5px; }
+.work__tools::after { right: -5px; }
 .work__tool {
   --s: calc(.08 + .84 * (var(--i, 0) + .5) / var(--n));
   --c: clamp(.02, var(--rope-c, .5), .98);

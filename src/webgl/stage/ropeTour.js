@@ -1,3 +1,4 @@
+import { clamp, mix } from '../../lib/math.js';
 /**
  * The coin's tour of a project's tools, on the tightrope (DotStage draws it:
  * balance).
@@ -31,8 +32,6 @@
  * coin's radii unless they say px.
  */
 const TAU = Math.PI * 2;
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const mix = (a, b, t) => a + (b - a) * t;
 const mod = (a, n) => ((a % n) + n) % n;
 const smoother = v => { const t = clamp(v, 0, 1); return t ** 3 * (t * (t * 6 - 15) + 10); };
 
@@ -186,12 +185,13 @@ export function stepTour(tour, dt, want, room) {
 
   if (tour.phase === 'stand') {
     tour.t += dt;
-    let go = tour.at < 0;
+    // (Not while the jump into the about waits for it to stand here: `want.stay`.)
+    let go = tour.at < 0 && !want.stay;
     if (!go && tour.t >= TOSS.hold - TOSS.crouch) {
       // It has stood here. Once it has stood at them all, and the project has been on show long enough, the tour is done.
       tour.seen.add(tour.at);
       if (tour.seen.size >= tour.tools.length && tour.age >= TOSS.least - TOSS.crouch) tour.done = true;
-      go = !(waiting || (tour.done && want.auto));
+      go = !(waiting || (tour.done && want.auto) || want.stay);
     }
     if (go) {
       leave(tour, room);

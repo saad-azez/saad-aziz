@@ -93,6 +93,7 @@ export default function SiteHeader({ visible, animate }) {
             <span className="hero__mark-ring" ref={ringRef} dangerouslySetInnerHTML={{ __html: ring }} />
           </a>
           <nav className="hero__nav" aria-label="Main navigation">
+            <a className="site-header__cv" href="/saad-aziz-cv.pdf" target="_blank" rel="noopener noreferrer" aria-label="Preview Saad Aziz’s CV (opens in a new tab)">CV</a>
             <RingButton {...sectionLink('contact')} motion arrow>Let’s talk</RingButton>
           </nav>
           <span className="hero__rule hero__rule--top" aria-hidden="true" />

@@ -26,6 +26,14 @@ let lenis = null;
 let glider = null;
 const GLIDE_FOR = 2.5;
 /**
+ * The wheel caught (catchWheel): while it is, the wheel does nothing (the page held, or gliding by itself); let go,
+ * it still does nothing until it has been quiet QUIET s, so a flick's tail (a trackpad's momentum) is not taken
+ * for a new scroll; but for no more than LET_FOR s (a reader still scrolling then means it). Never longer than
+ * CAUGHT_FOR s in all, whatever happens.
+ */
+let caught = null;
+const QUIET = .2, LET_FOR = 1.5, CAUGHT_FOR = 6;
+/**
  * How much of the way to the target the page moves each frame, at 60 fps.
  * Higher follows the wheel more tightly; lower glides more but trails the hand.
  * A light ease keeps wheel steps continuous through the rope's tight bends.
@@ -46,7 +54,7 @@ export function smoothScrolling() {
 
 export function startSmoothScroll() {
   if (lenis || reducedMotion) return lenis;
-  lenis = new Lenis({ lerp: SMOOTHING, wheelMultiplier: 1, smoothWheel: true, syncTouch: false, autoRaf: false });
+  lenis = new Lenis({ lerp: SMOOTHING, wheelMultiplier: 1, smoothWheel: true, syncTouch: false, autoRaf: false, virtualScroll: swallow });
   // Always advance the page before the WebGL scenes read its position.
   gsap.ticker.add(tickScroll, false, true);
   gsap.ticker.lagSmoothing(0);
@@ -58,6 +66,38 @@ if (import.meta.hot) import.meta.hot.dispose(() => {
   lenis?.destroy();
   lenis = null;
 });
+
+/** Lenis's say on each wheel turn: false (and nothing scrolls, not even natively) while the wheel is caught. */
+function swallow({ event }) {
+  if (!caught || !event.type.includes('wheel')) return true;
+  const now = performance.now();
+  if (now - caught.at > CAUGHT_FOR * 1000 || (caught.let && (now - caught.last > QUIET * 1000 || now - caught.let > LET_FOR * 1000))) {
+    caught = null;
+    return true;
+  }
+  caught.last = now;
+  if (event.cancelable) event.preventDefault();
+  return false;
+}
+
+/**
+ * Catch the wheel (`on`): the page stops where it is (what the wheel had still to do is dropped, unless something is
+ * gliding the page), and the wheel does nothing until it is let go and has gone quiet. Whether it was the wheel
+ * moving the page just now (not the scrollbar, the keys, or a finger) is `wheeling()`.
+ */
+export function catchWheel(on) {
+  if (!lenis) return;
+  const now = performance.now();
+  if (on) {
+    if (!caught && !glider) lenis.reset();
+    caught = { at: caught?.at ?? now, last: now, let: false };
+  } else if (caught && !caught.let) caught.let = now;
+}
+
+/** Whether the wheel is what is moving the page just now (Lenis easing toward where it sent it). */
+export function wheeling() {
+  return lenis?.isScrolling === 'smooth';
+}
 
 /** Hold the page still (while the loader is up), and let it go again. */
 export function holdScroll(held) {

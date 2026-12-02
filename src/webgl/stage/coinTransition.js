@@ -1,5 +1,4 @@
-const clamp = value => Math.max(0, Math.min(1, value));
-const mix = (a, b, t) => a + (b - a) * t;
+import { clamp, mix } from '../../lib/math.js';
 const smooth = value => { const t = clamp(value); return t * t * (3 - 2 * t); };
 const smoother = value => { const t = clamp(value); return t ** 3 * (t * (t * 6 - 15) + 10); };
 

@@ -23,7 +23,6 @@ export default function Hero({ reveal, animateText, onReady }) {
     stage.attachHero(scene);
     scene.setVisible(false);
     scene.mount();
-    scene.enableOrbit(wordRef.current);
     // Ready once what the first screen draws is on the GPU, so none of it is compiled during the rip. (Never held
     // for long: a slow or failed model download only means it is compiled when it first appears.)
     let told = false;

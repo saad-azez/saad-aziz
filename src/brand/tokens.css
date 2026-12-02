@@ -92,7 +92,8 @@
    * margin and the content holds at every viewport width on its own — there is
    * no size at which someone has to remember to update the other number.
    */
-  --rail: clamp(18px, 3.2vw, 56px);
+  /* Rails hidden for now (HeroRoute.jsx), so they take no width; was clamp(18px, 3.2vw, 56px). */
+  --rail: 0px;
   --rail-top: clamp(44px, 4.4vw, 64px);
   --gutter: clamp(16px, 2.4vw, 40px);
   --frame-inset: calc(var(--rail) + var(--gutter));

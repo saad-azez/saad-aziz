@@ -22,10 +22,28 @@ import { scrollToY, scrollToElement } from './smoothScroll.js';
 /** The page's own address, without a fragment. */
 const PAGE = import.meta.env.BASE_URL || '/';
 
+/**
+ * Where a section's link lands, when that is not the top of its element: a section whose element starts before it
+ * is seen (the work, laid over the hero: its book flies in as the page scrolls on) says where it is in view, a page
+ * position in px, through `setSectionLanding`. Asked at the click, so it is always current.
+ */
+const landings = new Map();
+
+/** Say where `id`'s links land: `at()` returns a page position (px), or null to fall back to the element's top. */
+export function setSectionLanding(id, at) {
+  if (at) landings.set(id, at);
+  else landings.delete(id);
+}
+
 /** Scroll to a place on the page. Returns false when there is nothing there. */
 export function goToSection(id) {
   if (id === 'top') {
     scrollToY(0);
+    return true;
+  }
+  const landing = landings.get(id)?.();
+  if (landing != null) {
+    scrollToY(landing);
     return true;
   }
   const target = document.getElementById(id);

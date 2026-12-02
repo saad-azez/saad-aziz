@@ -3,16 +3,17 @@ import './Gesture.css';
 /**
  * A gesture, drawn and moving, so a hint shows what to do as well as saying it:
  *
- *   drag   a fingertip sliding to and fro between two chevrons;
+ *   drag   a fingertip sliding to and fro between two chevrons (with `dir`, left or right: sliding that way, again
+ *          and again, the chevron it goes toward lit);
  *   tap    a fingertip pressing, a ring going out from it;
  *   look   a lens drifting, a glint in it;
  *   grab   a fingertip lifting, an arrow up from it.
  *
  * In currentColor, 24 px square; still, with reduced motion (Gesture.css).
  */
-export default function Gesture({ kind = 'drag' }) {
+export default function Gesture({ kind = 'drag', dir }) {
   return (
-    <svg className={`gesture gesture--${kind}`} viewBox="0 0 24 24" aria-hidden="true">
+    <svg className={`gesture gesture--${kind}`} data-dir={dir || undefined} viewBox="0 0 24 24" aria-hidden="true">
       {kind === 'drag' && <>
         <path className="gesture__chevron" d="M5.5 9 2.5 12l3 3" />
         <path className="gesture__chevron gesture__chevron--end" d="M18.5 9l3 3-3 3" />

@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import gsap from 'gsap';
+import { clamp, mix } from '../../lib/math.js';
 
-const clamp = value => Math.max(0, Math.min(1, value));
 const smooth = (a, b, value) => { const t = clamp((value - a) / (b - a)); return t * t * (3 - 2 * t); };
-const mix = (a, b, t) => a + (b - a) * t;
 
 /** A bulge, a stretched neck, then a detached drop settling into a flat coin. */
 export function liquidDotPose(progress, radius, base, rest, thickness) {

@@ -12,5 +12,5 @@
    The page's Body wrapper · Min height: 100svh */
 .site-shell {
   min-height: 100svh;
-  background-color: var(--ground);
+  /* Transparent: the page stands in its one lit wall (global.css body::before), which a fill here would cover. */
 }

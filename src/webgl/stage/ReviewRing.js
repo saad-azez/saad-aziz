@@ -1,35 +1,43 @@
 import * as THREE from 'three';
+import { reducedMotion } from '../../brand/motion.js';
 
 /**
  * The ring of glass round the coin on the about's card: what clients said of
  * him (the page's only reviews), each on a pane of glass curved round the coin
- * as a band round a head is, the ring seen from a little above
- * and leaning, turning slowly (with the page's scroll too, and faster while
- * the coin is spun; a pane under the pointer stops it, to be read).
+ * as a band round a head is, the coin sitting inside it, the ring seen from a
+ * little above and leaning and set low enough that the panes in front stand clear
+ * under the coin. Left alone it turns slowly by itself, so every review comes
+ * round in time; the reader can turn it by dragging it too (grab, drag,
+ * release: it runs on a little and eases back into its slow turn, the way it
+ * was flung), and it slows to a stop while the pointer is on it, to read.
  *
- * Drawn with the coin (DotStage's coinScene), so the panes at the back pass
- * behind it. The ring sits low on it, as on a neck, so those at the front pass
- * under it; and a front pane that would still cross it fades out over it, so
- * the coin is never covered.
+ * Drawn with the coin (DotStage's coinScene), sharing its depth: the panes at the
+ * back pass behind it, so the coin sits inside the ring.
  *
  * In the stage's world: x across, y up, a pixel a unit, z toward the eye.
  */
 export const RING = {
   /** The ring's radius (of the coin's), how far it is seen from above (rad), its lean (rad: its right side up). */
   radius: 2.5, tilt: .2, lean: -.09,
-  /** How far clear of the coin a pane in front keeps (px). */
-  gap: 16,
-  /** Its turn: by itself (rad/s), with the scroll (rad/px), with the coin's spin (of its rad/s); the ease to a stop on hover (/s). */
-  speed: .1, scroll: .0011, spin: .045, settle: 4,
+  /** Turned by hand: how quickly a turn it is let go with dies away (/s), and the fastest it may be let go (rad/s). */
+  friction: 3.2, fastest: 6,
+  /**
+   * Left alone, its own slow turn (rad/s: a turn in a little over a minute), eased into over about `ease` s (/s);
+   * the pointer resting on it eases it to a stop, to read, and back into its turn when the pointer leaves.
+   */
+  drift: .09, ease: 1.1,
+  /** How far clear below the coin the panes at the front keep (px). */
+  gap: 10,
   /** A pane: its width (px), its corners; how far apart round the ring (of their widths). */
   pane: 222, corner: 16, apart: 1.06,
   /**
-   * Opening and closing (`open` 0 ? 1, from DotStage: once the coin has landed on the card, and as it leaves):
-   * the panes come out from behind the coin one after another round the ring (each starting `stagger` of the way
-   * after the one before, in all), overshooting a little (`overshoot`), the ring spinning (`whirl` rad/s) and
-   * standing up from flat (`unfurl` rad more tilt) as it opens, settling as it comes; closing, the same backwards.
+   * Opening and closing (`open` 0 → 1, from DotStage: as the coin lands on the card, and as it leaves): each pane
+   * is worn into being as the hero's rope is worn away (ropeDissolve): a torn edge runs across it, burning in the
+   * accent, loose fibres flying off ahead of it, one pane after another round the ring (each starting `stagger` of
+   * the way after the one before, in all); the ring itself holds still. Closing is the same, backwards: worn away
+   * again, pane by pane.
    */
-  stagger: .45, overshoot: 1.6, whirl: 4, unfurl: .95,
+  stagger: .55,
   /** The coin's radius (px) the panes are drawn at full size for, and the least they shrink to round a smaller one. */
   fullAt: 140, least: .62,
   /** The texture's pixels to a pane's. */
@@ -51,13 +59,37 @@ void main() {
 
 const FRAGMENT = /* glsl */ `
 uniform sampler2D uMap;
+uniform float uReveal, uSeed;
+uniform vec3 uBurn;
 uniform float uHasMap, uCorner, uOpacity, uFace, uDpr;
 uniform vec2 uSize;
-uniform vec3 uTop, uFoot, uEdge, uShade, uCoin;
-uniform float uGlass, uGap;
+uniform vec3 uTop, uFoot, uEdge, uShade;
+uniform float uGlass;
 varying vec2 vUv;
 varying vec3 vWorld;
 varying vec3 vNormal;
+
+float dissolveHash(vec3 p) {
+  p = fract(p * 0.3183099 + vec3(.1, .2, .3));
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+float dissolveNoise(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(dissolveHash(i), dissolveHash(i + vec3(1,0,0)), f.x),
+    mix(dissolveHash(i + vec3(0,1,0)), dissolveHash(i + vec3(1,1,0)), f.x), f.y),
+    mix(mix(dissolveHash(i + vec3(0,0,1)), dissolveHash(i + vec3(1,0,1)), f.x),
+    mix(dissolveHash(i + vec3(0,1,1)), dissolveHash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+// The rope's erosion (ropeDissolve erosionField), across a pane: a domain-warped grain, worn in from the side the ring
+// turns toward, so the edge runs across it torn and contoured as the rope's does.
+float wearField(vec2 p, float along) {
+  vec3 c = vec3(p / 22.0, uSeed);
+  vec3 q = c + 1.8 * vec3(dissolveNoise(c * .45), dissolveNoise(c * .45 + 7.3), dissolveNoise(c * .45 + 19.1));
+  float grain = .58 * dissolveNoise(q) + .28 * dissolveNoise(q * 2.1) + .14 * dissolveNoise(q * 5.7);
+  return clamp((.42 * along + .58 * grain - .18) / .64, .002, .998);
+}
 
 float box(vec2 p, vec2 extent, float r) {
   vec2 q = abs(p) - (extent - r);
@@ -70,6 +102,16 @@ void main() {
   float aa = max(fwidth(d), .5);
   float inside = 1.0 - smoothstep(-aa, aa, d);
   if (inside <= .001) discard;
+  // Worn into being: there where the cut has passed, a burning edge at it, and fibres loose just ahead of it.
+  float field = wearField(p, vUv.x);
+  float cut = mix(-.12, 1.12, uReveal);
+  float behind = cut - field;
+  float worn = smoothstep(-.012, .012, behind);
+  float burn = (1.0 - smoothstep(0.0, .07, abs(behind))) * step(.001, uReveal) * (1.0 - step(.999, uReveal));
+  vec2 cell = floor(p / 3.0);
+  float fleck = step(.86, dissolveHash(vec3(cell, uSeed * 3.1))) * (1.0 - smoothstep(0.0, .1, -behind)) * step(behind, 0.0);
+  float loose = fleck * step(.001, uReveal) * (1.0 - step(.999, uReveal));
+  if (worn + burn + loose <= .002) discard;
   vec3 toEye = normalize(cameraPosition - vWorld);
   float facing = abs(dot(normalize(vNormal), toEye));
   // Glass: lighter at its top, a bright edge, brighter where it turns away (its curve), and a soft sheen down it.
@@ -92,10 +134,10 @@ void main() {
   } else if (!gl_FrontFacing) {
     alpha *= .7;
   }
-  // In front of the coin and over it: gone, so the coin is never covered.
-  vec2 here = gl_FragCoord.xy / uDpr;
-  float over = 1.0 - smoothstep(uCoin.z, uCoin.z + uGap, distance(here, uCoin.xy));
-  alpha *= 1.0 - over * smoothstep(0.0, 24.0, vWorld.z);
+  // The pane only where it is worn in; the burning edge and the fibres over it, in the accent.
+  alpha *= worn;
+  colour = mix(colour, uBurn, clamp(burn * .9 + loose, 0.0, 1.0));
+  alpha = max(alpha, max(burn * .95, loose * .8));
   gl_FragColor = vec4(colour, alpha * inside * uOpacity);
   #include <colorspace_fragment>
 }
@@ -127,8 +169,12 @@ export default class ReviewRing {
     this.outer.visible = false;
     scene.add(this.outer);
     this.angle = 0;
-    this.rate = RING.speed;
-    this.held = null;
+    // Its turn (rad/s), whether the hand holds it, the way its own slow turn goes (1 or -1: the front panes
+    // going left first), and whether the pointer rests on it.
+    this.velocity = 0;
+    this.grabbed = false;
+    this.way = -1;
+    this.hovered = false;
     this.radius = 0;
     this.raycaster = new THREE.Raycaster();
     this.palette = null;
@@ -148,7 +194,8 @@ export default class ReviewRing {
         uCorner: { value: RING.corner }, uOpacity: { value: 0 }, uFace: { value: 1 }, uDpr: { value: 1 },
         uSize: { value: new THREE.Vector2(1, 1) },
         uTop: { value: new THREE.Color() }, uFoot: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() }, uShade: { value: new THREE.Color() },
-        uCoin: { value: new THREE.Vector3() }, uGlass: { value: .6 }, uGap: { value: RING.gap },
+        uGlass: { value: .6 },
+        uReveal: { value: 0 }, uSeed: { value: Math.random() * 40 }, uBurn: { value: new THREE.Color() },
       },
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
     });
@@ -176,6 +223,7 @@ export default class ReviewRing {
       u.uEdge.value.set(glass.edge);
       u.uShade.value.set(glass.shade);
       u.uGlass.value = glass.alpha;
+      u.uBurn.value.set(palette.accent);
     });
     this.redraw();
   }
@@ -185,6 +233,8 @@ export default class ReviewRing {
     this.rows = 0;
     this.panes.forEach(pane => this.drawQuote(pane, Math.max(0, pane.circle)));
     this.radius = 0;
+    // (The panes' height is the words': the room the page keeps under the coin for them may have changed.)
+    this.onResize?.();
   }
 
   /** A review's words, wrapped to `width` px of a pane in the context's font (drawn `S` times over): its lines. */
@@ -305,42 +355,42 @@ export default class ReviewRing {
    * This frame: round a coin at (x, y) (screen px), radius r, `open` (0 → 1)
    * of the way. Returns whether it is drawn.
    */
-  place({ x, y, r, open, dt, scrolled, spin, pointer, camera, dpr }) {
+  place({ x, y, r, open, dt, dpr, camera }) {
     if (!this.fonts || !this.palette || open <= .001) { this.hide(); return false; }
     this.outer.visible = true;
-    // As wide as the coin asks, and never so small that the panes crowd one another.
-    const R = Math.max(r * RING.radius, this.panes.reduce((sum, pane) => sum + pane.w, 0) * RING.apart / (Math.PI * 2));
+    const { R, k } = this.size(r);
     this.shape(R);
-    // The whole ring smaller round a smaller coin (a short screen's).
-    const k = Math.min(1, Math.max(RING.least, r / RING.fullAt));
     this.outer.scale.setScalar(k);
-    // Turning, unless a pane is under the pointer.
-    this.held = this.under(pointer, camera);
-    const want = this.held ? 0 : RING.speed + Math.abs(spin) * RING.spin;
-    this.rate += (want - this.rate) * Math.min(1, dt * RING.settle);
-    this.angle += this.rate * dt + scrolled * RING.scroll + (1 - open) * RING.whirl * dt;
-    // Low enough that the pane right in front stands clear under the coin (seen nearer, so larger: d / (d - z)).
-    const tilt = RING.tilt + (1 - smooth(0, 1, open)) * RING.unfurl;
-    const distance = camera.position.z, sinT = Math.sin(tilt), cosT = Math.cos(tilt);
+    // Turning slowly by itself (the way it was last turned by hand), unless the hand has it or the pointer rests on it;
+    // let go with a spin, it runs on and eases back to that.
+    if (!this.grabbed) {
+      const want = reducedMotion || this.hovered ? 0 : RING.drift * this.way;
+      const settle = Math.abs(this.velocity) > RING.drift * 1.5 ? RING.friction : RING.ease;
+      this.velocity = want + (this.velocity - want) * Math.exp(-settle * dt);
+      this.angle += this.velocity * dt;
+    }
+    // Round the coin, lowered just enough that the panes at its front stand clear below it (their tops `gap` px under
+    // its foot, seen nearer and so larger: d / (d - z)), so a review is never read through the coin; the panes at the
+    // back still pass behind it, so it stays inside the ring.
+    const tilt = RING.tilt, sinT = Math.sin(tilt), cosT = Math.cos(tilt);
     const tallest = Math.max(...this.panes.map(pane => pane.h));
-    const near = distance / (distance - R * k * cosT);
-    const drop = Math.max(r * .35, (r + RING.gap) / near - R * k * sinT + tallest * k / 2 * cosT) * smooth(0, 1, open);
+    const distance = camera?.position.z ?? 1e5, near = distance / (distance - R * k * cosT);
+    const drop = Math.max(0, r + RING.gap - near * (R * k * sinT - tallest * k / 2 * cosT));
     this.outer.position.set(x, -(y + drop), 0);
     this.outer.rotation.set(0, 0, RING.lean);
     this.tilted.rotation.set(tilt, 0, 0);
     this.turning.rotation.set(0, this.angle, 0);
     const count = this.panes.length;
     this.panes.forEach((pane, i) => {
-      // Out from behind the coin, one after another round the ring, overshooting a little and settling.
+      // Worn into being, one after another round the ring (and away again the same way).
       const t = Math.min(1, Math.max(0, (open - i / count * RING.stagger) / (1 - RING.stagger)));
-      const c = RING.overshoot, grow = 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2;
       const theta = i / count * Math.PI * 2;
       pane.mesh.rotation.set(0, theta, 0);
-      pane.mesh.scale.setScalar(Math.max(1e-3, grow));
+      pane.mesh.scale.setScalar(1);
       const u = pane.material.uniforms;
-      u.uOpacity.value = smooth(0, .35, t);
+      u.uReveal.value = t;
+      u.uOpacity.value = t > 0 ? 1 : 0;
       u.uDpr.value = dpr;
-      u.uCoin.value.set(x, this.viewH - y, r);
       // Read only while it faces this way enough.
       const facing = Math.cos(theta + this.angle);
       u.uFace.value = smooth(.15, .55, facing);
@@ -353,12 +403,61 @@ export default class ReviewRing {
     return true;
   }
 
+  /**
+   * Its size round a coin of radius `r`: its radius `R` (as wide as the coin asks, and never so small that the panes
+   * crowd one another), and `k`, the whole ring's scale: smaller round a smaller coin (a short screen's); on a phone as
+   * big as keeps the front panes readable, the sides running a little off the screen's edges as they turn away behind.
+   */
+  size(r) {
+    const R = Math.max(r * RING.radius, this.panes.reduce((sum, pane) => sum + pane.w, 0) * RING.apart / (Math.PI * 2));
+    const k = Math.min(1, Math.max(RING.least, r / RING.fullAt), (this.viewW || Infinity) * .6 / R);
+    return { R, k };
+  }
+
+  /**
+   * How far below the foot of a coin of radius `r` the ring reaches on the screen (px): the panes at its front, which
+   * stand `gap` under the coin (place), as tall as they are seen there. For the page to keep that room under it.
+   */
+  below(r, camera) {
+    const { R, k } = this.size(r), cosT = Math.cos(RING.tilt);
+    const tallest = Math.max(...this.panes.map(pane => pane.h));
+    const distance = camera?.position.z ?? 1e5, near = distance / (distance - R * k * cosT);
+    return RING.gap + near * tallest * k * cosT;
+  }
+
+  /** Whether there is a pane (worn in) under the pointer (screen px): somewhere to take hold of the ring. */
+  at(pointer, camera) {
+    if (!this.outer.visible) return false;
+    // (Or just beside one: a fingertip in the gap between two panes, or on an edge, takes hold of it too.)
+    const reach = 16;
+    return [[0, 0], [-reach, 0], [reach, 0], [0, -reach], [0, reach]]
+      .some(([dx, dy]) => this.under({ x: pointer.x + dx, y: pointer.y + dy }, camera));
+  }
+
+  /** Taken hold of. */
+  grab() { this.grabbed = true; this.velocity = 0; }
+
+  /** Dragged `dx` px across the screen: the pane under the hand goes with it (at the ring's front, a px is 1 / R rad). */
+  drag(dx) { this.angle += dx / Math.max(1, this.radius * this.outer.scale.x); }
+
+  /** Let go, moving `speed` px/s across the screen: it runs on and comes to rest. */
+  release(speed) {
+    this.grabbed = false;
+    const rate = speed / Math.max(1, this.radius * this.outer.scale.x);
+    this.velocity = Math.max(-RING.fastest, Math.min(RING.fastest, rate));
+    // (Its own slow turn goes on the way it was flung.)
+    if (Math.abs(rate) > RING.drift) this.way = Math.sign(rate);
+  }
+
+  /** The pointer resting on a pane (or not): it eases to a stop, to read, and back into its turn. */
+  point(on) { this.hovered = on; }
+
   /** The pane under the pointer (screen px), if any. */
   under(pointer, camera) {
     if (!pointer || !this.viewW) return null;
     this.raycaster.setFromCamera({ x: pointer.x / this.viewW * 2 - 1, y: -(pointer.y / this.viewH) * 2 + 1 }, camera);
     const hit = this.raycaster.intersectObjects(this.panes.map(pane => pane.mesh), false)
-      .find(({ object }) => this.panes.find(pane => pane.mesh === object).material.uniforms.uOpacity.value > .5);
+      .find(({ object }) => this.panes.find(pane => pane.mesh === object).material.uniforms.uReveal.value > .5);
     return hit ? this.panes.find(pane => pane.mesh === hit.object) : null;
   }
 
@@ -370,7 +469,10 @@ export default class ReviewRing {
 
   hide() {
     this.outer.visible = false;
-    this.held = null;
+    this.grabbed = false;
+    this.hovered = false;
+    // (Shown again, it eases back into its turn from still.)
+    this.velocity = 0;
   }
 
   dispose() {

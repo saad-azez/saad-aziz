@@ -1,6 +1,5 @@
 import { startSchemeClock } from './brand/scheme.js';
 import { INTRO } from './brand/intro.js';
-import { LITE } from './lib/device.js';
 import { startLoader } from './components/loader/startLoader.js';
 import { PERF, attachMonitor } from './lib/perf.js';
 import './styles/global.css';
@@ -23,7 +22,7 @@ if (PERF) import('./lib/perfMonitor.js').then(m => attachMonitor(m.createMonitor
 else boot();
 
 function boot() {
-const loader = startLoader({ seen: INTRO.seen, lite: LITE });
+const loader = startLoader({ seen: INTRO.seen });
 
 // If the rest of the site cannot be fetched, try the page once more before saying so: never a blank page behind the loader.
 const RETRIED = 'saad:load-retried';

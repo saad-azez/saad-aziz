@@ -16,7 +16,7 @@ const FORMAT = new Intl.DateTimeFormat('en-GB', {
   hour12: false,
 });
 
-export function useKarachiTime() {
+export function useHomeTime() {
   const [time, setTime] = useState(() => FORMAT.format(new Date()));
 
   useEffect(() => {

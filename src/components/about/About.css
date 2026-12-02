@@ -35,18 +35,7 @@
   top: 0;
   height: 100vh;
   overflow: hidden;
-  /* The same lit wall as the work's window (Journey.css): the same room, the next part of it. */
-  background:
-    linear-gradient(to bottom, transparent 72%, var(--ground)),
-    radial-gradient(circle at 50% 48%, transparent 45svh,
-      color-mix(in srgb-linear, var(--ground-edge) 30%, transparent) 80svh,
-      color-mix(in srgb-linear, var(--ground-edge) 60%, transparent) 115svh),
-    radial-gradient(circle at 50% 48%,
-      color-mix(in srgb-linear, var(--ground-glow) 70%, var(--ground)) 0,
-      color-mix(in srgb-linear, var(--ground-glow) 48%, var(--ground)) 50svh,
-      color-mix(in srgb-linear, var(--ground-glow) 25%, var(--ground)) 80svh,
-      var(--ground) 120svh);
-  background-color: var(--ground);
+  /* Stands in the page's one lit wall (global.css body::before). */
 }
 
 /* The two layers: each over the whole screen under the head, there only while it shows at all (data-card,
@@ -86,10 +75,8 @@
   font-weight: 600;
   letter-spacing: var(--tracking-label);
   text-transform: uppercase;
-  opacity: var(--about-title);
 }
 .about__title {
-  --reveal: var(--about-title);
   margin: .18em 0 0;
   color: var(--ink);
   font: 400 clamp(44px, 6.6vw, 124px)/1 var(--font-editorial);
@@ -99,15 +86,19 @@
 .about__coin { position: relative; align-self: center; }
 .about__spot { display: block; aspect-ratio: 1; }
 /* The coin on the card is the reader's: dragged across or tapped, it turns over (up and down is still the page's scroll on a phone). */
-.about__spot--card { width: min(31svh, 40vw, 340px); border-radius: 50%; cursor: grab; touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
+.about__spot--card { width: min(31svh, 40vw, 340px, var(--coin-fit, 9999px)); border-radius: 50%; cursor: grab; touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
 .about__spot--card:active { cursor: grabbing; }
-/* What can be done with it: a chip off its shoulder (its foot is the ring's), once the turn to his face has been seen. */
-.about__hint { position: absolute; left: 96%; top: 12%; }
+/* The ring of reviews round it is the reader's to turn: dragged across (About.jsx ringHand), sideways on a touch
+   screen too (up and down is still the page's scroll). */
+.about__card { touch-action: pan-y; }
+.about__card[data-cursor] { cursor: grab; }
+.about__card[data-ring-held] { cursor: grabbing; }
 
 /* The reviews that call him Saadi. On a wide screen the stage draws them, on curved panes of glass in a ring round
-   the coin (webgl/stage/ReviewRing), and this list is there for a screen reader; room is kept under the coin for the
-   ring's front. On a narrow screen they run as a ticker over it (below). */
-.about__coin { margin-bottom: clamp(64px, 11svh, 116px); }
+   the coin (webgl/stage/ReviewRing), on every screen, and this list is there for a screen reader. Under the coin, the
+   room the ring's front reaches down into (--ring-room), and the coin no bigger than leaves that room above the words
+   under it (--coin-fit): both measured (About.jsx fitCoin). */
+.about__coin { margin-bottom: var(--ring-room, clamp(64px, 11svh, 116px)); }
 .about__said { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%);
   white-space: nowrap; list-style: none;
   --glass-top: rgba(255, 255, 255, .94); --glass-foot: rgba(255, 255, 255, .58); --glass-edge: rgba(255, 255, 255, .95);
@@ -131,8 +122,8 @@
 /* A short wide screen (a laptop's): the coin, the title and the panes a size down, and the ring's front given its room. */
 @media (max-height: 820px) and (min-width: 601px) and (min-aspect-ratio: 4/5) {
   .about__title { font-size: min(6.6vw, 10svh); }
-  .about__spot--card { width: min(27svh, 40vw, 340px); }
-  .about__coin { margin-bottom: 12svh; }
+  .about__spot--card { width: min(27svh, 40vw, 340px, var(--coin-fit, 9999px)); }
+  .about__coin { margin-bottom: var(--ring-room, 12svh); }
   .about__side { margin-top: 14px; }
   .about__lede { margin-top: 8px; }
 }
@@ -164,9 +155,32 @@
   color: var(--ink-2);
   font-size: clamp(14px, 1.05vw, 17px);
   line-height: 1.6;
-  opacity: var(--about-lede);
-  transform: translateY(calc((1 - var(--about-lede)) * 14px));
 }
+
+/* The card's words: they wait for the coin to land and the ring of reviews to be worn into being round it (the stage
+   sets data-pop), then pop up, the eyebrow drawing in from wide, the title a word at a time out of a blur, flung up
+   past its place and settling, the line under it last; going, they drop away quickly, before the ring does. */
+.about__eyebrow, .about__title .w, .about__lede {
+  opacity: 0;
+  filter: blur(10px);
+  transition: opacity .25s ease, transform .3s cubic-bezier(.5, 0, .75, 0), filter .25s ease, letter-spacing .3s ease;
+}
+.about__eyebrow { letter-spacing: .9em; }
+.about__title .w { transform-origin: 50% 100%; transform: translateY(.8em) rotate(7deg) scale(.55);
+  transition-delay: calc(var(--i) * .02s); }
+.about__lede { transform: translateY(22px); }
+.about[data-pop="on"] .about__eyebrow, .about[data-pop="on"] .about__title .w, .about[data-pop="on"] .about__lede {
+  opacity: 1;
+  filter: none;
+  transform: none;
+}
+.about[data-pop="on"] .about__eyebrow { letter-spacing: var(--tracking-label);
+  transition: opacity .5s ease, filter .5s ease, letter-spacing 1.1s cubic-bezier(.16, 1, .3, 1); }
+.about[data-pop="on"] .about__title .w {
+  transition: opacity .45s ease, filter .6s ease, transform 1s cubic-bezier(.2, 1.6, .38, 1);
+  transition-delay: calc(.14s + var(--i) * .075s);
+}
+.about[data-pop="on"] .about__lede { transition: opacity .7s ease .62s, filter .7s ease .62s, transform .9s cubic-bezier(.16, 1, .3, 1) .62s; }
 
 /* ----- the line: the five years, set as a poster ------------------------- */
 
@@ -261,17 +275,9 @@
 @media (max-width: 600px), (max-aspect-ratio: 4/5) {
   .about { --head: calc(clamp(24px, 4vh, 48px) + 60px); }
   .about__title { font-size: clamp(36px, 10.5vw, 72px); }
-  .about__spot--card { width: min(28svh, 54vw); }
-  /* No room beside the coin: the note goes under it. */
-  .about__said { top: -54px; left: calc(50% - 50vw); display: flex; gap: 10px; width: max-content; height: auto; margin: 0; padding: 0 16px;
-    overflow: visible; clip-path: none;
-    animation: about-ticker 28s linear infinite alternate; }
-  .about:not([data-near]) .about__said { animation-play-state: paused; }
-  .about__coin { margin-bottom: 0; }
-  .about__hint { left: 50%; top: calc(100% - 14px); translate: -50% 0; }
-  .about__saying { --t: clamp(0, calc(var(--about-lede) * 3.4 - var(--i) * .38), 1); padding: 7px 11px 6px; opacity: var(--t); }
-  .about__saying q { font-size: 13px; white-space: nowrap; }
-  @keyframes about-ticker { from { transform: translateX(0); } to { transform: translateX(calc(-100% + 100vw)); } }
+  .about__spot--card { width: min(28svh, 54vw, var(--coin-fit, 9999px)); }
+  /* The ring of reviews round the coin, as on a wide screen (smaller): room kept under the coin for its front. */
+  .about__coin { margin-bottom: var(--ring-room, clamp(70px, 12svh, 120px)); }
   .about__side { margin-top: 30px; }
 
   /* The five years on a narrow screen: the wheel over the words, as on the poster itself. */
@@ -292,7 +298,7 @@
 /* Its own pinned screen, as the about's is (moreTransition has the choreography): the coin arriving in the middle of
    it and becoming a ring (the stage draws it over .about-more__spot: DotStage stepBand); then the band of words,
    drawn out through the ring to the rails (components/about sets how far: its clip, its rows). */
-.about-more { --ring: min(60svh, 44vw, 560px); position: relative; z-index: 1; background: var(--ground); }
+.about-more { --ring: min(60svh, 44vw, 560px); position: relative; z-index: 1; }
 .about-more__pin { position: sticky; top: 0; display: grid; align-items: center; height: 100vh; overflow: hidden; }
 /* The band: the accent, from rail to rail and not past them, rows of code-set type in the ground's colour across it. */
 .about-more__band {
@@ -319,4 +325,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .about__words .w { filter: none; }
+  .about__eyebrow, .about__title .w, .about__lede { filter: none; transform: none; letter-spacing: var(--tracking-label); }
+  .about__title .w, .about__lede { letter-spacing: inherit; }
+  .about__eyebrow, .about__title .w, .about__lede,
+  .about[data-pop="on"] .about__eyebrow, .about[data-pop="on"] .about__title .w, .about[data-pop="on"] .about__lede { transition: opacity .2s ease; transition-delay: 0s; }
 }

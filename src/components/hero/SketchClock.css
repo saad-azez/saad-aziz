@@ -149,19 +149,22 @@
 .hero__clock-city { opacity: 1; transition: opacity .25s ease; }
 .hero__clock[data-afloat] .hero__clock-city { opacity: 0; }
 
-/* .hero__clock-label — the city, beneath. Steps aside while the curve shows. */
+/* .hero__clock-label — the city, beneath. It is what tells a reader why there
+   is a clock in the header (it keeps the time where Saad is), so it is set to
+   be read: full ink, not the muted grey. Steps aside while the curve shows. */
 .hero__clock-label {
   position: absolute;
-  top: calc(100% + 4px);
-  left: -40px;
-  right: -40px;
+  top: calc(100% + 5px);
+  left: -80px;
+  right: -80px;
   text-align: center;
+  white-space: nowrap;
   font-family: var(--font-body);
-  font-size: 10px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 600;
   line-height: 1;
-  letter-spacing: .08em;
-  color: var(--ink-2);
+  letter-spacing: .06em;
+  color: var(--ink);
   pointer-events: none;
 }
 
@@ -458,6 +461,10 @@
 }
 .hero__clock[data-afloat] .hero__clock-coin { opacity: 1; }
 /* The names on the curve, over whatever is under them. */
+/* Alone on its coin the dial does not grow under the pointer, so the names are
+   set at the size the grow gives them in the header (27 x 1.3): as easy to read
+   anywhere on the page as on hover. Their arc moves out to match (TEXT_R_AFLOAT). */
+.hero__clock[data-afloat] .hero__clock-stops { font-size: 35px; }
 .hero__clock[data-afloat] .hero__clock-stop text { paint-order: stroke; stroke: var(--ground); stroke-width: 7px; stroke-linejoin: round; }
 
 /* The home-bar probe. */
@@ -490,30 +497,33 @@
 
   .hero__clock-coin { width: 64px; height: 64px; margin: -32px 0 0 -32px; }
 
-  /* Opened: the two cards side by side, the four names beneath, centred in
-     the ring. Sizes follow --r1, the ring's radius. */
+  /* Opened: the two cards side by side, the names beneath, centred in the
+     ring, between the city along its top and the time zone along its bottom.
+     Sizes follow --r1, the ring's radius, and are set so the cards and all
+     five names (SECTIONS and Let's talk) fit inside both legends. */
   .hero__clock-portal-row {
     display: grid;
     grid-template-columns: auto auto;
     grid-template-areas: "hour minute" "nav nav";
     justify-content: center;
-    column-gap: calc(var(--r1, 130px) * .06);
-    row-gap: calc(var(--r1, 130px) * .09);
+    column-gap: calc(var(--r1, 130px) * .05);
+    row-gap: calc(var(--r1, 130px) * .06);
   }
   .hero__clock-card--hour { grid-area: hour; }
   .hero__clock-card--minute { grid-area: minute; }
   .hero__clock-card {
-    width: calc(var(--r1, 130px) * .42);
-    height: calc(var(--r1, 130px) * .48);
-    font-size: calc(var(--r1, 130px) * .32);
-    line-height: calc(var(--r1, 130px) * .48);
+    width: calc(var(--r1, 130px) * .36);
+    height: calc(var(--r1, 130px) * .4);
+    font-size: calc(var(--r1, 130px) * .27);
+    line-height: calc(var(--r1, 130px) * .4);
   }
-  .hero__clock-card-half > span { height: calc(var(--r1, 130px) * .48); }
-  .hero__clock-card-meridiem { font-size: calc(var(--r1, 130px) * .075); }
+  .hero__clock-card-half > span { height: calc(var(--r1, 130px) * .4); }
+  .hero__clock-card-meridiem { font-size: calc(var(--r1, 130px) * .065); }
   .hero__clock-portal-nav {
     grid-area: nav;
-    gap: calc(var(--r1, 130px) * .015);
-    font-size: max(20px, calc(var(--r1, 130px) * .16));
+    gap: calc(var(--r1, 130px) * .01);
+    font-size: max(18px, calc(var(--r1, 130px) * .14));
+    line-height: 1.06;
   }
   .hero__clock-legend { font-size: 3.2px; }
 }

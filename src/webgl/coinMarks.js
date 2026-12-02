@@ -158,7 +158,33 @@ const once = (make) => {
  *                      grows to the chin), and a box (its middle across, how far either way, and from and to down)
  */
 const CUT = { saturation: .58, dark: .28, face: [.5, .42, .165, .26, .5], neck: [.5, .1, .6, .76] };
-export const portraitPhoto = once((canvas, image) => {
+/**
+ * Both of the coin's faces of him are his photograph as it is (true), the wall behind him and all, filling the face
+ * edge to edge, no code nor polygons over it; or (false) him cut out of the wall, set in code on one side and in
+ * polygons on the other (DotStage FACE_FRAGMENT engineer, artist).
+ */
+export const PORTRAIT_PLAIN = true;
+/**
+ * The photograph filling a square `S` px canvas edge to edge: the coin's framing (CROP, as drawFace has it, his face
+ * the same size and in the same place), widened past the circle drawFace keeps him in. Returns that circle's radius.
+ */
+const drawWhole = (context, image, S) => {
+  const side = image.naturalWidth * CROP.side, wide = side * .5 / .44, cx = image.naturalWidth * (CROP.x + CROP.side / 2), cy = image.naturalHeight * CROP.y + side / 2;
+  context.drawImage(image, cx - wide / 2, cy - wide / 2, wide, wide, 0, 0, S, S);
+  return S * .44;
+};
+/** His photograph as it is, 512²: the whole face of the coin (drawWhole), cut to its circle. */
+const plainPhoto = (canvas, image) => {
+  const S = 512, c = S / 2;
+  canvas.width = canvas.height = S;
+  const context = canvas.getContext('2d');
+  context.beginPath();
+  context.arc(c, c, c - 1, 0, Math.PI * 2);
+  context.clip();
+  drawWhole(context, image, S);
+};
+/** Him cut out of the wall (below), inside drawFace's circle. */
+const cutOut = (canvas, image) => {
   const S = 512, c = S / 2;
   canvas.width = canvas.height = S;
   const context = canvas.getContext('2d', { willReadFrequently: true });
@@ -212,7 +238,15 @@ export const portraitPhoto = once((canvas, image) => {
     p[(y * S + x) * 4 + 3] = Math.round(sum / 9 * 255);
   }
   context.putImageData(pixels, 0, 0);
-});
+};
+/** What the coin's faces of him are made from: his photograph as it is (PORTRAIT_PLAIN), or him cut out of the wall. */
+export const portraitPhoto = once(PORTRAIT_PLAIN ? plainPhoto : cutOut);
+/**
+ * With PORTRAIT_PLAIN, where he is in that photograph (white) and where the wall behind him is (black), 512², in
+ * plainPhoto's framing exactly: so the coin sets the wall in the site's own colours (DotStage FACE_FRAGMENT portrait,
+ * paint). Made once, from portrait.jpeg, with a depth-estimating model: scripts/portrait-mask.mjs.
+ */
+export { default as PORTRAIT_MASK } from '../assets/portrait-mask.png';
 
 let atlas = null;
 /**

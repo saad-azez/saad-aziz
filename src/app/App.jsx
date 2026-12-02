@@ -1,4 +1,5 @@
 import { Component } from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import HeroRoute from '../routes/HeroRoute.jsx';
 
 /**
@@ -28,8 +29,11 @@ class SiteBoundary extends Component {
 
 export default function App({ loader }) {
   return (
-    <SiteBoundary loader={loader}>
-      <HeroRoute loader={loader} />
-    </SiteBoundary>
+    <>
+      <SiteBoundary loader={loader}>
+        <HeroRoute loader={loader} />
+      </SiteBoundary>
+      <Analytics />
+    </>
   );
 }

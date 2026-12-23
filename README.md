@@ -1,7 +1,7 @@
 # Saad Aziz — portfolio
 
 **Current state: the hero alone, one screen, to Saad's own layout.** The time
-in Karachi, centred on a hairline at the top. SAADi in the middle — cut in 3D
+in Islamabad, centred on a hairline at the top. SAADi in the middle — cut in 3D
 from Aminute. A hairline, and three columns under it: the bio on the left, the
 tools and a scroll cue in the middle, "Currently" on the right. Two faces:
 Vector-traced reference outlines for the 3D signature, DM Serif Display for the hero headline, and self-hosted Manrope for supporting copy. Porcelain, ink, and muted wine form the palette.
@@ -12,6 +12,22 @@ Vector-traced reference outlines for the 3D signature, DM Serif Display for the 
 Everything the hero says lives in `HERO` in `src/content/site.js`. The
 sections below the hero (work, about, contact) have been removed and will be
 rebuilt to a new brief; `src/routes/HeroRoute.jsx` renders only the hero.
+
+## The contact: bookings and messages
+
+Calls are booked in Calendly itself, opened over the page (`src/components/contact/Calendar.jsx`): no key is needed, and
+which call it is is `CONTACT.call.link` in `src/content/site.js`. What was written in the form is emailed through a
+function Vercel runs (`api/send.js`). It needs a key, set in Vercel under Project > Settings > Environment Variables (then
+redeploy). Never put it in the code.
+
+| Variable | What it is |
+| --- | --- |
+| `RESEND_API_KEY` | A Resend API key (resend.com, free), for the email to Saad. |
+| `CONTACT_TO` | Optional. Where the email goes; by default the address in `PERSON.email`. Until a domain is verified in Resend it must be the Resend account's own address. |
+| `CONTACT_FROM` | Optional. The sender, once a domain is verified in Resend. |
+
+To try it locally, put the same variables in `.env.local` (it is not committed). Without them, the dev server only says
+the message went. The calendar is always the real one: **a time picked and confirmed there books a real call.**
 
 ---
 
@@ -40,7 +56,7 @@ Field B is the practice. Field C is the status and the single call to action.
 The head rail numbers the sections 01–03 and the block letters its fields A–C,
 so the sheet is indexed on both axes. The block folds as the sheet narrows —
 three columns, then two rows, then one field per row — and nothing is dropped. The head rail is the navigation: a ruler with the name as its zero,
-the sections as numbered graduations, the Karachi clock at the far end, and one
+the sections as numbered graduations, the Islamabad clock at the far end, and one
 verdigris bead that rides the bottom edge to whichever station the pointer is
 over and settles back on the current section's tick. The loader displays a centred 2D smile
 traced from the supplied reference and a percentage counter while the page

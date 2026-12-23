@@ -33,13 +33,19 @@ export default function Hero({ reveal, animateText, onReady }) {
   }, []);
 
   useEffect(() => {
-    // The word is centred in the space between the two hairlines.
+    // The word is centred in the space between the two hairlines: measured down from the hero's own top, not the
+    // screen's. (Measured again while the reader is further down the page, as when the window changes size, the hero is
+    // far above the screen, and the word was put up there with it: gone when they came back.)
     const measure = () => {
       const box = wordRef.current?.getBoundingClientRect();
       const left = document.querySelector('.rail--left')?.getBoundingClientRect();
       const right = document.querySelector('.rail--right')?.getBoundingClientRect();
-      if (box) sceneRef.current?.setBand(box.top, box.bottom,
-        left?.right ?? 0, right?.left ?? innerWidth);
+      const top = rootRef.current?.getBoundingClientRect().top ?? 0;
+      // (The copy under it, by where it is laid out: it comes in from a little lower.)
+      const copy = rootRef.current?.querySelector('.hero__bottom');
+      const floor = copy ? copy.getBoundingClientRect().top + parseFloat(getComputedStyle(copy).paddingTop) : Infinity;
+      if (box) sceneRef.current?.setBand(box.top - top, box.bottom - top,
+        left?.right ?? 0, right?.left ?? innerWidth, floor - top);
     };
     measure();
     const observer = new ResizeObserver(measure);

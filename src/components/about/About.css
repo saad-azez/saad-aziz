@@ -157,7 +157,7 @@
   line-height: 1.6;
 }
 
-/* The card's words: they wait for the coin to land and the ring of reviews to be worn into being round it (the stage
+/* The card's words: they wait for the coin to land, into the ring of reviews being worn into being round it (the stage
    sets data-pop), then pop up, the eyebrow drawing in from wide, the title a word at a time out of a blur, flung up
    past its place and settling, the line under it last; going, they drop away quickly, before the ring does. */
 .about__eyebrow, .about__title .w, .about__lede {
@@ -180,7 +180,7 @@
   transition: opacity .45s ease, filter .6s ease, transform 1s cubic-bezier(.2, 1.6, .38, 1);
   transition-delay: calc(.14s + var(--i) * .075s);
 }
-.about[data-pop="on"] .about__lede { transition: opacity .7s ease .62s, filter .7s ease .62s, transform .9s cubic-bezier(.16, 1, .3, 1) .62s; }
+.about[data-pop="on"] .about__lede { transition: opacity .6s ease .35s, filter .6s ease .35s, transform .8s cubic-bezier(.16, 1, .3, 1) .35s; }
 
 /* ----- the line: the five years, set as a poster ------------------------- */
 
@@ -188,7 +188,7 @@
    coin's (aboutTransition WHEEL: its long axis rising to the right); the words are set at it. */
 .about__wheel {
   --lean: -38deg;
-  --wheel: min(calc((100svh - var(--head)) * .74), 44vw);
+  --wheel: min(calc((100svh - var(--head)) * .74), 35vw);
   position: absolute;
   inset: 0 0 calc(clamp(14px, 3svh, 36px) + (100vh - 100svh));
 }
@@ -196,7 +196,7 @@
    margins, not a transform: the stage reads where it is from the layout. */
 .about__spot--line {
   position: absolute;
-  left: calc(31% - var(--wheel) / 2);
+  left: calc(min(31%, var(--wheel) * .5 + 7%) - var(--wheel) / 2);
   top: calc(55% - var(--wheel) / 2);
   width: var(--wheel);
 }
@@ -206,10 +206,12 @@
    figures do; and the title, thin, a word or two a row. */
 .about__type {
   --big: clamp(40px, 4.7vw, 92px);
-  --small: 300px;
+  /* (The small words are there to be read: never under 16px, and as wide as keeps the longest to three lines.) */
+  --read: clamp(16px, 1.2vw, 23px);
+  --small: calc(var(--read) * 22.5);
   position: absolute;
-  left: 68%;
-  top: 60%;
+  left: 67%;
+  top: 51%;
   display: grid;
   grid-template-columns: var(--small) auto auto auto;
   grid-template-rows: repeat(3, calc(var(--big) * .98));
@@ -221,10 +223,9 @@
 }
 /* (Each row, and the year, comes in and goes along its line: components/about's timeline of them.) */
 .about__small, .about__arrows, .about__big { grid-row: 1 / -1; display: grid; grid-template-rows: repeat(3, 1fr); align-items: center; }
-.about__small { grid-column: 1; font-size: 13px; text-align: right; }
+.about__small { grid-column: 1; align-self: center; min-height: 100%; row-gap: .3em; grid-template-rows: repeat(3, minmax(min-content, 1fr)); font-size: var(--read); font-weight: 500; text-align: right; }
 .about__small-row { display: grid; margin: 0; }
-.about__small-item { grid-area: 1 / 1; color: var(--ink-2); line-height: 1.35; }
-.about__small-row:nth-child(2) .about__small-item { font-size: 12.5px; }
+.about__small-item { grid-area: 1 / 1; color: var(--ink); line-height: 1.3; text-wrap: pretty; }
 .about__small b { color: var(--ink); font-weight: 800; letter-spacing: .02em; text-transform: uppercase; }
 .about__arrows { grid-column: 2; color: var(--accent); font-weight: 300; font-size: .7em; }
 .about__arrow > span { display: inline-block; }
@@ -265,10 +266,11 @@
   justify-content: space-between;
   gap: 24px;
   margin: 0;
-  color: var(--ink-2);
-  font-size: 12px;
+  color: var(--ink);
+  font-size: clamp(15px, 1.05vw, 19px);
+  font-weight: 500;
 }
-.about__count { color: var(--ink-3); font-weight: 600; letter-spacing: .14em; font-variant-numeric: tabular-nums; }
+.about__count { color: var(--ink-2); font-weight: 600; letter-spacing: .14em; font-variant-numeric: tabular-nums; }
 
 /* ----- narrow and upright screens ---------------------------------------- */
 
@@ -281,12 +283,22 @@
   .about__side { margin-top: 30px; }
 
   /* The five years on a narrow screen: the wheel over the words, as on the poster itself. */
-  .about__wheel { --wheel: min(84vw, calc((100svh - var(--head)) * .5)); }
-  .about__spot--line { left: calc(44% - var(--wheel) / 2); top: calc(33% - var(--wheel) / 2); }
-  .about__type { --big: clamp(24px, 7vw, 46px); --small: 172px; left: 50%; top: 74%; }
-  .about__small { font-size: 10.5px; }
-  .about__small-row:nth-child(2) .about__small-item { font-size: 10px; }
-  .about__foot { font-size: 11px; }
+  .about__wheel { --wheel: min(84vw, calc((100svh - var(--head)) * .42)); }
+  .about__spot--line { left: calc(44% - var(--wheel) / 2); top: calc(28% - var(--wheel) / 2); }
+  /* (The title at the coin's lean; the small words level under it, across the screen, for there to be room to read them.
+     They are turned back level about the title's own middle, and laid from --under below it.) */
+  .about__type { --big: clamp(26px, 8vw, 60px); --read: clamp(15px, 3.9vw, 22px); --under: calc(var(--big) * 3.15); grid-template-columns: auto auto auto; left: 56%; top: calc(100% - var(--under) - var(--read) * 13.6); }
+  .about__small { position: absolute; left: 50%; top: 50%; width: calc(100vw - 2 * var(--frame-inset)); min-height: 0; grid-template-rows: none; row-gap: .4em; text-align: left;
+    transform-origin: 0 0; transform: rotate(calc(-1 * var(--lean))) translate(calc(-50% - (100vw - 2 * var(--frame-inset)) * .06), var(--under)); }
+  .about__arrows { grid-column: 1; }
+  .about__year { grid-column: 2; }
+  .about__big { grid-column: 3; }
+  .about__foot { font-size: 14px; }
+  @media (max-height: 740px) {
+    .about__wheel { --wheel: min(84vw, calc((100svh - var(--head)) * .36)); }
+    .about__spot--line { top: calc(22% - var(--wheel) / 2); }
+    .about__type { --big: 26px; }
+  }
   .about__side-text { font-size: 13px; }
   .about__lede { font-size: 13px; }
   .about__lede { font-size: 14px; max-width: 34ch; }

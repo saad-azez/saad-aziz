@@ -204,7 +204,7 @@ Section  .hero                          relative, min-height 100svh, overflow hi
     │   ├── Div  .hero__line            the hairline, drawn in by script
     │   ├── Div  .hero__bead            5px, the accent — script
     │   ├── List .hero__links → Link .hero__link (×3)   Work · About · Contact
-    │   └── Para .hero__time            "17:04 in Karachi"
+    │   └── Para .hero__time            "17:04 in Islamabad"
     ├── Div  .hero__stage               relative, one column
     │   ├── Div  .hero__talk            flex column
     │   │   ├── H2   .hero__hello       "Hi, I'm Saad." — display face, --step-hello
@@ -236,7 +236,7 @@ Section  .hero                          relative, min-height 100svh, overflow hi
     │   └── List .hero__nav-list .hero__nav-list--end      03 Services · 04 Contact
     └── Div  .hero__lower               grid: 1.2fr | auto | .85fr
         ├── Div .hero__lead             flex column
-        │   ├── Para .hero__eyebrow     dot · status · "Karachi 22:24 local" (.hero__clock)
+        │   ├── Para .hero__eyebrow     dot · status · "Islamabad 22:24 local" (.hero__clock)
         │   ├── H2   .hero__headline    three .hero__line masks, each with .hero__line-text
         │   ├── Div  .hero__actions     .hero__btn.hero__btn--fill, .hero__btn
         │   └── Para .hero__tagline     margin-top auto — pinned to the bottom
@@ -386,7 +386,7 @@ is true.
 
 The navigation is the third drafting margin: a ruled strip across the top that
 the two side rails hang from. It is a ruler. The name is the zero at its left
-end, the sections are numbered graduations along it, and the Karachi clock
+end, the sections are numbered graduations along it, and the Islamabad clock
 closes the far end. One verdigris bead rides the bottom edge — it rests on the
 current section's tick (or on the zero) and travels to whichever station the
 pointer is over, then comes home.
@@ -400,7 +400,7 @@ Nav      .nav                        fixed, top 0, full width, height --rail-top
 │       │   ├── Text .nav__index     "01" — the reading, in the accent
 │       │   └── Text .nav__word      "Work"
 │       └── Div  .nav__tick          the current section's major tick
-├── Text   .nav__meta                "Karachi 11:12 local", with .nav__clock inside
+├── Text   .nav__meta                "Islamabad 11:12 local", with .nav__clock inside
 ├── Div    .nav__rule                the bottom edge, 1px
 ├── Div    .nav__scale               the ruled ticks
 └── Div    .nav__bead                the cursor
@@ -432,6 +432,8 @@ bundle does this and needs only the class names above to be present.
 ---
 
 ## The letter (the contact's Webflow form)
+
+> **No longer used.** The site is on Vercel, and the contact sends through its own functions (`api/`): see README.md, "The contact". Kept for if it goes back to Webflow.
 
 The contact's letter is sent straight into the project's **Forms** tab (and
 Webflow's notification email) by a native Form Block on the page. The letter

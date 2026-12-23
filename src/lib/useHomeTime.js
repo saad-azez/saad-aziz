@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 /**
- * Karachi, ticking.
+ * The time at home (Islamabad), ticking. (`Asia/Karachi` is only the name computers have for all of Pakistan: never shown.)
  *
  * The one live thing in the hero. It is here because it is true — there is a
  * person, in a place, and it is that time there right now — which is the only

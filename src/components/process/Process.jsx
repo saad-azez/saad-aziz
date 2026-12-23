@@ -17,18 +17,21 @@ const PARTS = PROCESS.steps.flatMap(step => step.parts);
  * this screen starts to come up over the about's, the same wall.
  */
 const UNDER = ABOUT_SCROLL.TO_PROCESS, FADE = .25;
+/** How far round its middle a piece reaches (of the coin's radius), and the gap kept between the coin and any piece at its spot. */
+const REACH = .62, CLEAR = .08;
 const smooth = value => { const t = clamp(value, 0, 1); return t * t * (3 - 2 * t); };
 
 /**
  * Where each of the eight goes as the coin comes apart (Puzzle place), in DOCK order: across the room round the coin,
  * of the room's width and height from its top left; how near (+) or far (−) it is, of the coin's radius; and how it
- * is tipped and turned (rad). Never one where the headline is; the far ones partly behind the coin, so it hides them.
+ * is tipped and turned (rad). Never one where the headline is, nor over or behind the coin (layoutFor clears them
+ * of it): behind it, one would be seen through the holes the others leave, as if it sat in one it does not fit.
  */
 const SPOTS = {
   wide: [[.3, .14, -1.1, .2, -.3], [.86, .3, -.4, -.15, .25], [.7, .86, -1.4, .25, .5], [.12, .44, -.7, -.2, -.4],
     [.8, .68, .5, .1, -.2], [.58, .1, -1.6, -.25, .35], [.36, .7, -2, .2, -.15], [.17, .2, .4, -.1, .3]],
-  tall: [[.2, .08, -1, .2, -.3], [.82, .2, -.4, -.15, .25], [.82, .88, -1, .25, .5], [.12, .56, -.6, -.2, -.4],
-    [.86, .58, .35, .1, -.2], [.55, .04, -1.6, -.25, .35], [.5, .98, -1.8, .2, -.15], [.18, .92, .3, -.1, .3]],
+  tall: [[.2, .08, -1, .2, -.3], [.82, .2, -.4, -.15, .25], [.82, .88, -1, .25, .5], [.1, .3, -1.8, -.2, -.4],
+    [.9, .72, -1.3, .1, -.2], [.55, .04, -1.6, -.25, .35], [.5, .98, -1.8, .2, -.15], [.18, .92, .3, -.1, .3]],
 };
 
 const documentTop = element => {
@@ -46,17 +49,46 @@ const documentTop = element => {
 function layoutFor(w, h, head, foot, inset, reserve) {
   const tall = w / h < .8;
   const top = head, bottom = h - foot - (tall ? reserve : 0), room = bottom - top;
-  const r = Math.round(tall ? clamp(Math.min(w * .3, room * .24), 84, 150) : clamp(Math.min(w * .15, room * .26), 100, 210));
+  const r = Math.round(tall ? clamp(Math.min(w * .27, room * .24), 84, 150) : clamp(Math.min(w * .15, room * .26), 100, 210));
   const disc = { x: Math.round(w / 2), y: Math.round(top + room * (tall ? .48 : .5)), r };
   const distance = (h / 2) / Math.tan(FOV * Math.PI / 360), cx = w / 2, cy = h / 2;
-  const spots = SPOTS[tall ? 'tall' : 'wide'].map(([fx, fy, fz, rx, rz]) => {
-    const z = fz * r, scale = distance / (distance - z), reach = r * .58 * scale;
-    // Where it is seen, kept inside the room, and back to where it is.
-    const sx = clamp(cx + (inset + fx * (w - inset * 2) - cx) * scale, inset + reach, w - inset - reach);
-    const sy = clamp(cy + (top + fy * room - cy) * scale, top + reach, bottom - reach);
-    return { x: cx + (sx - cx) / scale, y: cy + (sy - cy) / scale, z: fz, rx, rz };
+  // Where each is seen (nearer is bigger, and further from the middle), and how far round it a piece reaches.
+  const seen = SPOTS[tall ? 'tall' : 'wide'].map(([fx, fy, fz, rx, rz]) => {
+    const z = fz * r, scale = distance / (distance - z);
+    return { x: cx + (inset + fx * (w - inset * 2) - cx) * scale, y: cy + (top + fy * room - cy) * scale, z: fz, rx, rz, scale, reach: r * REACH * scale };
   });
-  return { w, h, head, foot, inset, tall, disc, spots };
+  // Moved, a little at a time, clear of the coin and of each other and kept inside the room.
+  const keep = spot => {
+    spot.x = clamp(spot.x, inset + spot.reach, w - inset - spot.reach);
+    spot.y = clamp(spot.y, top + spot.reach, bottom - spot.reach);
+  };
+  const apart = (spot, x, y, gap) => {
+    const dx = spot.x - x, dy = spot.y - y, d = Math.hypot(dx, dy) || 1;
+    if (d >= gap) return 0;
+    spot.x += dx / d * (gap - d) * .5;
+    spot.y += dy / d * (gap - d) * .5;
+    return gap - d;
+  };
+  seen.forEach(keep);
+  for (let pass = 0; pass < 200; pass++) {
+    let worst = 0;
+    seen.forEach((spot, i) => {
+      worst = Math.max(worst, apart(spot, disc.x, disc.y, r + spot.reach + r * CLEAR) * 2);
+      seen.forEach((other, j) => {
+        if (j <= i) return;
+        const gap = spot.reach + other.reach, d = Math.hypot(spot.x - other.x, spot.y - other.y) || 1;
+        if (d >= gap) return;
+        const push = (gap - d) * .5, ux = (spot.x - other.x) / d, uy = (spot.y - other.y) / d;
+        spot.x += ux * push * .5; spot.y += uy * push * .5;
+        other.x -= ux * push * .5; other.y -= uy * push * .5;
+        worst = Math.max(worst, gap - d);
+      });
+      keep(spot);
+    });
+    if (worst < .5) break;
+  }
+  const spots = seen.map(({ x, y, z, rx, rz, scale }) => ({ x: cx + (x - cx) / scale, y: cy + (y - cy) / scale, z, rx, rz }));
+  return { w, h, head, foot, inset, tall, disc, spots, view: { x: cx, y: cy, distance } };
 }
 
 /**
@@ -105,7 +137,7 @@ export default function Process() {
     const root = rootRef.current, pin = pinRef.current;
     const report = () => stage.setProcess({
       top: documentTop(root) + UNDER * pin.offsetHeight, height: root.offsetHeight - UNDER * pin.offsetHeight, vh: pin.offsetHeight,
-      clip: layout.head, disc: layout.disc, spots: layout.spots, labels: PARTS, heart: PROCESS.heart, tall: layout.tall,
+      disc: layout.disc, spots: layout.spots, view: layout.view, labels: PARTS, heart: PROCESS.heart, tall: layout.tall,
     });
     report();
     // (Its place on the page moves with everything above it.)
@@ -136,8 +168,8 @@ export default function Process() {
       if (!on) return;
       const off = clamp(scroll, start, start + root.offsetHeight - vh) - scroll;
       words.style.transform = `translate3d(0, ${off.toFixed(1)}px, 0)`;
-      // (Under the head's line only, as the puzzle is: its own as it comes up, the head's, which stays, as it goes.)
-      words.style.clipPath = `inset(${(off >= 0 ? layout.head : layout.head - off).toFixed(1)}px 0 0 0)`;
+      // (Upright, the coin comes down through the headline as this screen leaves: the words are gone before they meet.)
+      words.style.opacity = layout.tall ? (1 - smooth((-off / vh - .06) / .2)).toFixed(3) : '';
       // The headline: the old line fades out, and then the new one fades in, rising a touch (the first as the coin arrives).
       const change = i => clamp((m - LINES_AT[i] + LINE_CHANGE / 2) / LINE_CHANGE, 0, 1);
       kicker.style.opacity = (reducedMotion ? (change(0) >= .5 ? 1 : 0) : smooth(change(0))).toFixed(3);

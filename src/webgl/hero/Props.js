@@ -3,12 +3,16 @@ import gsap from 'gsap';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { reducedMotion } from '../../brand/motion.js';
 import { WORDMARK } from './wordmark.paths.js';
-import { loadHat } from '../hatModel.js';
+import { loadHat, wearHat, dropHat, freeHat } from '../hatModel.js';
 import ropeUrl from '../../assets/3D/rope.glb?url';
-import { fitHatToLetter } from './hatFit.js';
-import HatWind from './HatWind.js';
-import HatFlight from './HatFlight.js';
+import Wind from './Wind.js';
+import { ROPE_WIND } from './ropeWind.glsl.js';
+import { HAT } from './hatColours.js';
+import HatFlight, { HAT_SEATS, HAT_SIZE, levelHat } from './HatFlight.js';
 import { perf } from '../../lib/perf.js';
+import { WEAR_SOLID, WEAR_FINE } from '../wear.glsl.js';
+import { ropeTransition } from '../stage/ropeDissolve.js';
+import { viewHeight } from '../../lib/viewport.js';
 
 /**
  * The props on the wordmark: the straw hat on the S, and the rope hung
@@ -67,6 +71,11 @@ const Z = LETTER_HALF_DEPTH + R + .6;
  */
 const CROSS = 7;
 const SWAG = -6.5;
+/**
+ * How far below the letters' feet its two ends hang: as far as this, or where the copy under the word is close
+ * (WordmarkScene.setBand `floor`), to `clear` px over it, but never less than `least`, or they would not be seen to hang.
+ */
+const HANG = { most: 26, least: 12, clear: 10 };
 
 
 /**
@@ -90,8 +99,7 @@ export const ROPE_OUTLINE = .34;
 const HAT_OUTLINE = .62;
 /** The rope's colours, read off the reference drawing. */
 export const ROPE = { high: '#f3d3a1', light: '#dcae74', mid: '#c28b53', dark: '#8a5a2f', groove: '#3a2414', hair: '#6f4424' };
-/** The hat's colours, read off the reference drawing: lit and shaded, and its hatching ink. */
-export const HAT = { crown: '#d8c08e', crownShade: '#b3a17b', brim: '#c89e67', brimShade: '#ae8654', band: '#c91d45', bandShade: '#86122f', ink: '#231811' };
+export { HAT };
 
 /** How far the rope is pressed down at arc length `uDipS`, falling off over `uDipW`. */
 const DIP = /* glsl */ `
@@ -123,10 +131,11 @@ uniform float uWidth;
 attribute float aAlong, aS;
 varying float vAlong;
 ${DIP}
+${ROPE_WIND}
 ${ROPE_ENTRY}
 void main() {
   vAlong = aAlong;
-  vec3 p = feedRope(position + normal * uWidth, aAlong);
+  vec3 p = blowRope(feedRope(position + normal * uWidth, aAlong), aAlong, aS - uDipS);
   p.y -= dip(aS);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }
@@ -145,6 +154,7 @@ void main() {
 
 const ROPE_VERTEX = /* glsl */ `
 ${DIP}
+${ROPE_WIND}
 ${ROPE_ENTRY}
 attribute float aAlong, aS, aHair;
 attribute vec2 aRoll;
@@ -154,7 +164,7 @@ varying vec3 vNormal;
 void main() {
   vAlong = aAlong; vS = aS; vHair = aHair; vRoll = aRoll;
   vNormal = normalize(normalMatrix * normal);
-  vec3 p = feedRope(position, aAlong);
+  vec3 p = blowRope(feedRope(position, aAlong), aAlong, aS - uDipS);
   p.y -= dip(aS);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }
@@ -219,6 +229,8 @@ void main() {
 const HAT_VERTEX = /* glsl */ `
 uniform float uWind, uWindTime, uOutline, uStorm;
 uniform vec3 uHatAnchor, uWindDirection;
+uniform vec2 uWearSize;
+varying vec2 vWear;
 varying vec2 vUv;
 varying vec3 vNormal, vPos;
 vec3 bendBrim(vec3 p) {
@@ -251,14 +263,29 @@ void main() {
     n = normalize(cross(bendBrim(position + t * .001) - p, bendBrim(position + b * .001) - p));
   }
   vNormal = normalize(normalMatrix * n);
+  // Where on it, as it is seen (px): its front and its back are worn through together.
+  vWear = (mat3(modelMatrix) * p).xy;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p + n * uOutline, 1.0);
+  // Drawn in front of every letter, wherever it is: its brim is wider than they are apart, and the ones beside it cut
+  // through it. (By its depth alone, half the brim and a little more: it is not moved, nor slides over them as the view turns.)
+  gl_Position.z += projectionMatrix[2][2] * length(modelMatrix[0].xyz) * .64;
 }
+`;
+
+/** The hat worn away (or in), as the ring's panes are; `uWearSize`: how wide it is (px), and how much finer its grain. */
+const HAT_WEAR = /* glsl */ `
+${WEAR_SOLID}
+uniform float uWear;
+uniform vec2 uWearSize;
+varying vec2 vWear;
+vec4 wornHat(vec3 colour) { return wearSolid(colour, vWear * uWearSize.y, clamp(vWear.x / uWearSize.x + .5, 0.0, 1.0), 5.0, uWear); }
 `;
 
 const HAT_OUTLINE_FRAGMENT = /* glsl */ `
 uniform vec3 uInk;
+${HAT_WEAR}
 void main() {
-  gl_FragColor = vec4(uInk, 1.0);
+  gl_FragColor = wornHat(uInk);
   #include <colorspace_fragment>
 }
 `;
@@ -276,6 +303,7 @@ uniform float uTexel;
 uniform vec3 uCrown, uCrownShade, uBrim, uBrimShade, uBand, uBandShade, uInk;
 varying vec2 vUv;
 varying vec3 vNormal, vPos;
+${HAT_WEAR}
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
@@ -324,7 +352,7 @@ void main() {
   float ink = mix(crownInk, brimInk, brim) * (1.0 - band);
   color = mix(color, uInk, ink * 0.85);
 
-  gl_FragColor = vec4(color, 1.0);
+  gl_FragColor = wornHat(color);
   #include <colorspace_fragment>
 }
 `;
@@ -370,6 +398,10 @@ export default class Props {
     this.feed = { uFeed: { value: 0 }, uFeedTime: { value: 0 } };
     this.noDip = { uDip: { value: 0 }, uDipS: { value: 0 }, uDipW: { value: 1 }, uImpact: { value: 0 }, uImpactTime: { value: 0 } };
     this.dip = { uDip: { value: 0 }, uDipS: { value: 0 }, uDipW: { value: 11 }, uImpact: { value: 0 }, uImpactTime: { value: 0 } };
+    /** The rope in the wind (ROPE_WIND); `ends`: where its two ends hang (x); `swing`: how freely. */
+    this.gust = { uBreeze: { value: new THREE.Vector2() }, uSway: { value: new THREE.Vector2() }, uTails: { value: new THREE.Vector2() } };
+    Object.defineProperty(this.gust, 'ends', { value: [0, 0], enumerable: false });
+    Object.defineProperty(this.gust, 'swing', { value: 1, writable: true, enumerable: false });
     this.shapes = new Map();
     this.wordShapes = new Map();
     const loader = new GLTFLoader();
@@ -406,7 +438,10 @@ export default class Props {
       vertexShader: HAT_VERTEX,
       fragmentShader: HAT_FRAGMENT,
       side: THREE.DoubleSide,
+      // (For the soft edge it is worn away at.)
+      transparent: true, forceSinglePass: true,
       uniforms: {
+        uWear: { value: 1 }, uWearSize: { value: new THREE.Vector2(1, 1) }, uBurn: { value: new THREE.Color() },
         uWind: { value: 0 }, uWindTime: { value: 0 }, uHatAnchor: { value: new THREE.Vector3() },
         uWindDirection: { value: new THREE.Vector3(1, 0, 0) }, uStorm: { value: 0 },
         uOutline: { value: 0 },
@@ -418,70 +453,133 @@ export default class Props {
       },
     }));
     if (source) { mesh.position.copy(source.position); mesh.quaternion.copy(source.quaternion); mesh.scale.copy(source.scale); }
-    this.hatMap = map;
+    levelHat(mesh);
 
-    // The S wears the open crown: seat the real underside on its curved top.
     const glyph = this.owner.letters[0];
     const body = glyph.children.find(child => child.isMesh);
     body.geometry.computeBoundingBox();
     const box = body.geometry.boundingBox;
     const width = box.max.x - box.min.x;
-    const scale = width * 1.12;
+    const scale = width * HAT_SIZE;
     const hat = new THREE.Group();
     hat.add(mesh);
     mesh.add(new THREE.Mesh(mesh.geometry, new THREE.ShaderMaterial({
-      vertexShader: HAT_VERTEX, fragmentShader: HAT_OUTLINE_FRAGMENT, side: THREE.BackSide,
+      vertexShader: HAT_VERTEX, fragmentShader: HAT_OUTLINE_FRAGMENT, side: THREE.BackSide, transparent: true,
       uniforms: { ...mesh.material.uniforms, uOutline: { value: HAT_OUTLINE / scale } },
     })));
     this.hatMesh = mesh;
     hat.scale.setScalar(scale);
-    hat.rotation.set(.18, .12, -.10);
-    const contact = fitHatToLetter(hat, mesh, body);
+    // The S wears it, perched on its top.
+    const seat = HAT_SEATS[0], unit = this.owner.capHeight / 70;
+    hat.position.fromArray(seat.position).multiplyScalar(unit);
+    hat.rotation.fromArray(seat.rotation);
     hat.updateMatrix();
-    mesh.material.uniforms.uHatAnchor.value.copy(contact.point).applyMatrix4(hat.matrix.clone().invert());
+    mesh.material.uniforms.uHatAnchor.value.fromArray(seat.contact).multiplyScalar(unit).applyMatrix4(hat.matrix.clone().invert());
     hat.visible = false;
-    glyph.add(hat);
     this.hat = hat;
     this.hatRest = hat.position.y;
     this.hatRestTurn = hat.rotation.z;
-    this.hatContact = contact;
     this.hatFlight = new HatFlight(this);
     // Its other seats and the shade under each, made now, with the rest of what is compiled behind the loader
     // (WordmarkScene.prepare): made at the first take-off, they stalled the frame just as the hat lifted.
-    this.addHatContactShade(body, contact);
-    this.hatWind = new HatWind(this.owner, hat, mesh.material.uniforms);
+    this.addHatShade(0);
     this.hatFlight.prepare();
+    this.wear();
   }
 
-  /** A soft contact shade on the S; palette uniforms stay shared with the word. */
-  addHatContactShade(body, contact, index = 0) {
+  /** The hat on the word, or off it altogether: not in the scene, off the GPU, and no wind for it (webgl/hatModel). */
+  wear() {
+    wearHat(this, () => {
+      this.hatOn = true;
+      this.owner.letters[0].add(this.hat);
+      if (this.wind) this.wind.start();
+      else this.wind = new Wind(this.owner, this.hat, this.hatMesh.material.uniforms, this.gust);
+    }, () => {
+      this.hatOn = false;
+      this.hat.removeFromParent();
+      this.wind.stop();
+    });
+  }
+
+  /** The page is ready (WordmarkScene.prepare): from here on the hat is only had while it is seen. */
+  async settleHat() {
+    if (!this.hat) return;
+    this.hatSettled = true;
+    if (this.hatOn) return;
+    // (Taken for the foot of the page, which it opened on, before it was compiled here.)
+    freeHat();
+    await this.owner.renderer.compileAsync(this.hat, this.owner.camera, this.owner.scene).catch(() => {});
+  }
+
+  /**
+   * The hat goes as the rope does, by the same `progress` of the scroll (DotStage tick) and in the same way: worn away
+   * where it is (webgl/wear.glsl). Once there is nothing left of it, it is taken away altogether; scrolled back, it is
+   * worn in again.
+   */
+  setHatAway(progress) {
+    if (!this.hat || !this.hatSettled) return;
+    const { erase } = ropeTransition(progress, reducedMotion);
+    if (erase === this.hatWorn) return;
+    const gone = erase >= 1, was = this.hatWorn >= 1;
+    this.hatWorn = erase;
+    // (Still on the letter it had got to, for when it is scrolled back to.)
+    if (gone) { dropHat(this); this.wind.reset(); this.hatFlight.land(); }
+    else if (was) this.wear();
+    const { word, palette } = this.owner, u = this.hatMesh.material.uniforms;
+    u.uWear.value = 1 - erase;
+    u.uBurn.value.set(palette.accent);
+    // (In px, as the ring's panes are; on a small screen a small hat, and the grain a little finer with it.)
+    const width = this.hat.scale.x * word.scale.x;
+    u.uWearSize.value.set(width, WEAR_FINE * Math.min(1.8, Math.max(1, 200 / width)));
+    this.owner.render();
+  }
+
+  /**
+   * The shade the brim throws down the face of the letter that wears it, just under it. (Palette uniforms stay shared
+   * with the word.)
+   */
+  addHatShade(index) {
+    const body = this.owner.bodies[index];
     if (!body.material.isShaderMaterial) return;
     const source = body.material;
     const material = source.clone();
     material.uniforms = {
       ...source.uniforms,
-      uHatContact: { value: contact.point.clone() },
-      uHatWidth: { value: contact.width * .25 },
+      uHatBrim: { value: new THREE.Vector4() },
       uHatShade: { value: 0 },
     };
     material.vertexShader = `varying vec3 vHatLocal;\n${source.vertexShader}`
       .replace('void main() {', 'void main() {\n vHatLocal = position;');
-    material.fragmentShader = `varying vec3 vHatLocal;\nuniform vec3 uHatContact;\nuniform float uHatWidth, uHatShade;\n${source.fragmentShader}`
+    material.fragmentShader = `varying vec3 vHatLocal;\nuniform vec4 uHatBrim;\nuniform float uHatShade;\n${source.fragmentShader}`
       .replace('#include <tonemapping_fragment>', `
-        vec2 underBrim = (vHatLocal.xy - uHatContact.xy) / vec2(uHatWidth, 4.0);
-        gl_FragColor.rgb *= 1.0 - uHatShade * exp(-dot(underBrim, underBrim) * 1.6);
+        float hatAcross = vHatLocal.x - uHatBrim.x;
+        float hatUnder = uHatBrim.y + uHatBrim.z * hatAcross - vHatLocal.y;
+        // Darkest where the brim touches it, and gone a little way down the letter.
+        float hatCast = pow(1.0 - smoothstep(-8.0, 11.0, hatUnder), 1.35) * (1.0 - smoothstep(.85, 1.15, abs(hatAcross) / uHatBrim.w));
+        gl_FragColor.rgb *= 1.0 - uHatShade * hatCast * vec3(1.0, 1.02, .97);
         #include <tonemapping_fragment>`);
     body.material = material;
     this.hatShades ??= [];
     this.hatShades.push({ material, index });
-    if (index === 0) this.hatShade = material;
+    this.setHatShade(this.hatFlight.spots[index]);
+  }
+
+  /** Under the brim as the hat sits at `spot` (HatFlight.seat): the front of it, as a line across the letter: its height at the middle of the hat, and its slope. */
+  setHatShade({ index, position, rotation, tipped }) {
+    const shade = this.hatShades?.find(item => item.index === index);
+    if (!shade) return;
+    const { letters } = this.owner, from = letters[index].userData.stood.clone().sub(letters[0].userData.stood);
+    const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler().fromArray(rotation)).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -tipped));
+    const matrix = new THREE.Matrix4().compose(position.clone().sub(from), turn, this.hat.scale);
+    const [a, b] = [-.3, .3].map(x => new THREE.Vector3(x, 0, .5).applyMatrix4(matrix));
+    shade.material.uniforms.uHatBrim.value.set((a.x + b.x) / 2, (a.y + b.y) / 2, (b.y - a.y) / (b.x - a.x), this.hat.scale.x * .5);
   }
 
   updateHatShade() {
     for (const { material, index } of this.hatShades ?? []) {
-      const seat = this.hatFlight?.spots[index]?.position;
-      material.uniforms.uHatShade.value = this.hat?.visible && seat
-        ? .2 * Math.exp(-this.hat.position.distanceTo(seat) * .4) : 0;
+      // (And while it drops onto the S as it is first put on: how far it is from there.)
+      const drop = this.owner.atRest && !this.hatFlight.flight ? Math.exp(-Math.max(0, this.hat.position.distanceTo(this.hatFlight.spots[this.hatFlight.current].position) - 9) * .12) : 1;
+      material.uniforms.uHatShade.value = this.hatOn && this.hat.visible ? .68 * (1 - (this.hatWorn ?? 0)) * this.hatFlight.worn(index) * drop : 0;
     }
   }
 
@@ -490,7 +588,7 @@ export default class Props {
       vertexShader: OUTLINE_VERTEX,
       fragmentShader: OUTLINE_FRAGMENT,
       side: THREE.BackSide,
-      uniforms: { uWidth: { value: width }, uInk: colour(INK), uReveal: reveal, ...dip, ...this.feed },
+      uniforms: { uWidth: { value: width }, uInk: colour(INK), uReveal: reveal, ...dip, ...this.feed, ...this.gust },
     });
   }
 
@@ -625,8 +723,8 @@ export default class Props {
     const thick = this.spans(0, 5)[0];
     const riseX = (thick[0] + thick[1]) / 2 + 1;
     path.push(
-      point(0, riseX - 1, -26, 0),
-      point(0, riseX - 1.5, -13, 0),
+      point(0, riseX - 1, -this.hang, 0),
+      point(0, riseX - 1.5, -this.hang / 2, 0),
       point(0, riseX, -1.5, -1),
       point(0, riseX + 1.5, 5, -1),
       point(0, bowlX, bowlY, 1),
@@ -651,6 +749,8 @@ export default class Props {
     const foot = Math.min(...stem.map(q => q.y));
     const [f0, f1] = this.edges(4, foot + .6);
     const under = foot - R - .12;
+    // (Its end as far down as the other's, or as it hangs with all the room it wants.)
+    this.hangRight = Math.min(19, this.hang + under);
     // The rope arrives from the D; the flat stretch under the i reaches as far
     // to the right of the foot's centre as it does to the left, so the i sits
     // in the middle of it, and only then does the end turn down.
@@ -669,8 +769,8 @@ export default class Props {
       point(4, centre + (f1 - f0) / 2, under, 0),
       point(4, centre + right, under, 0),
       point(4, centre + right + 4.5, under - 3, 0),
-      point(4, centre + right + 6, under - 11, 0),
-      point(4, centre + right + 6, under - 19, 0),
+      point(4, centre + right + 6, under - this.hangRight * .58, 0),
+      point(4, centre + right + 6, under - this.hangRight, 0),
     );
     return path;
   }
@@ -788,7 +888,33 @@ export default class Props {
 
   /* ----- the rope ---------------------------------------------------- */
 
+  /** How far down there is room for its ends to hang (HANG). */
+  roomToHang() {
+    const { word, band } = this.owner;
+    if (!Number.isFinite(band?.floor)) return HANG.most;
+    const foot = viewHeight() / 2 - word.position.y - this.typeToWordY(0) * word.scale.y;
+    return THREE.MathUtils.clamp((band.floor - HANG.clear - foot) / word.scale.y, HANG.least, HANG.most);
+  }
+
+  /** The window changed: if its ends have much more or less room than they were made for, it is made again, once the window has settled. */
+  fitRope() {
+    clearTimeout(this.fitting);
+    if (!this.rope || Math.abs(this.roomToHang() - this.hang) < .75) return;
+    this.fitting = setTimeout(() => {
+      // (Not in the middle of its entrance.)
+      if (this.disposed || this.ropeIntro?.isActive()) { if (!this.disposed) this.fitRope(); return; }
+      const old = this.rope, { visible } = old;
+      this.layoutData = null;
+      old.removeFromParent();
+      this.buildRope();
+      this.rope.visible = visible;
+      old.traverse(object => { object.geometry?.dispose(); object.material?.dispose(); });
+      this.owner.render();
+    }, 180);
+  }
+
   buildRope() {
+    this.hang = this.roomToHang();
     const source = this.ropeSource;
     const curve = this.ropeCurve();
     const length = curve.getLength();
@@ -946,7 +1072,7 @@ export default class Props {
       uniforms: {
         uHigh: colour(ROPE.high), uLight: colour(ROPE.light), uMid: colour(ROPE.mid),
         uDark: colour(ROPE.dark), uGroove: colour(ROPE.groove), uHair: colour(ROPE.hair),
-        uReveal: this.ropeReveal, uTwist: { value: twist }, uR: { value: R }, ...this.dip, ...this.feed,
+        uReveal: this.ropeReveal, uTwist: { value: twist }, uR: { value: R }, ...this.dip, ...this.feed, ...this.gust,
         uGroove0: { value: MODEL.groove[0] * scale }, uGroove1: { value: MODEL.groove[1] * scale },
       },
     });
@@ -959,6 +1085,12 @@ export default class Props {
     // Where the i sits: along the rope for the reveal, and in arc length for the rope's give.
     this.seatAlong = curve.userData?.seat ?? 1;
     this.dip.uDipS.value = this.seatAlong * length;
+    // What hangs free at either end, for the wind.
+    this.gust.uTails.value.set((this.hang - 1) / length, this.hangRight / length);
+    // (A short end swings less.)
+    this.gust.swing = this.hang / HANG.most;
+    this.gust.ends[0] = points[0].x;
+    this.gust.ends[1] = points.at(-1).x;
     rope.visible = false;
     this.group.add(rope);
     this.rope = rope;
@@ -1113,7 +1245,7 @@ export default class Props {
 
   /** The entrance is playing again (or the word is hidden): nothing shows. */
   hide() {
-    this.hatWind?.reset();
+    this.wind?.reset();
     this.hatFlight?.reset();
     this.owner.liquidDot.reset();
     this.introSkipped = false;
@@ -1133,13 +1265,14 @@ export default class Props {
 
   dispose() {
     this.disposed = true;
+    clearTimeout(this.fitting);
     this.stop();
-    this.hatWind?.dispose();
+    dropHat(this);
+    this.wind?.dispose();
     this.hatShades?.forEach(({ material }) => material.dispose());
-    this.hatMap?.dispose();
     this.ropeSource?.dispose();
-    for (const root of [this.hat, this.rope]) {
-      root?.traverse(object => { object.geometry?.dispose(); object.material?.dispose(); });
-    }
+    // (The hat's geometry is the page's: webgl/hatModel.)
+    this.hat?.traverse(object => object.material?.dispose());
+    this.rope?.traverse(object => { object.geometry?.dispose(); object.material?.dispose(); });
   }
 }

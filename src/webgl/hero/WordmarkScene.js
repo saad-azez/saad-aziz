@@ -9,7 +9,7 @@ import { brandPalette, onSchemeChange } from '../../brand/palette.js';
 import { reducedMotion } from '../../brand/motion.js';
 import SignatureSequence from './SignatureSequence.js';
 import { recoverContext } from '../contextRecovery.js';
-import { onParallax, aim } from '../../lib/parallax.js';
+import { onParallax, aim, deepen, lensDistance } from '../../lib/parallax.js';
 import Props from './Props.js';
 import LiquidDot from './LiquidDot.js';
 import SkillCoin from './SkillCoin.js';
@@ -107,6 +107,8 @@ export default class WordmarkScene {
     this.letters.forEach(glyph => glyph.position.sub(centre));
     this.restY = this.letters.map(glyph => glyph.position.y);
     this.restX = this.letters.map(glyph => glyph.position.x);
+    // (Where each stands, whatever is moving it: the hat's seats and the wind are measured from it.)
+    this.letters.forEach(glyph => { glyph.userData.stood = glyph.position.clone(); });
     const stem = this.letters.at(-1).children[1];
     stem.geometry.computeBoundingBox();
     this.dot.geometry.computeBoundingBox();
@@ -182,6 +184,7 @@ export default class WordmarkScene {
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     if (this.disposed) return;
     await warmGently(this.renderer, this.scene, this.updateViewCamera());
+    if (!this.disposed) await this.props.settleHat();
   }
 
   /** Skip the rest of the introduction: the word at rest, the hat on, the rope in place. */
@@ -225,10 +228,12 @@ export default class WordmarkScene {
     this.onRest?.();
   }
 
-  setBand(top, bottom, left, right) {
+  /** The word's room; `floor`: the top of the copy under it, which the rope's ends hang clear of. */
+  setBand(top, bottom, left, right, floor = Infinity) {
     if (!(bottom > top) || !(right > left)) return;
-    this.band = { top, bottom, left, right };
+    this.band = { top, bottom, left, right, floor };
     this.handleResize();
+    this.props?.fitRope();
   }
 
   handleResize() {
@@ -255,22 +260,24 @@ export default class WordmarkScene {
     // The camera faces the word (turned a little toward the pointer by the page's parallax: updateViewCamera), and
     // the view is shifted back so the word is drawn where it was placed, in the middle of its band.
     const { x: wx, y: wy } = this.word.position;
-    aim(this.camera, this.word.position, CAMERA_DISTANCE);
     this.camera.left = -width / 2 - wx; this.camera.right = width / 2 - wx;
     this.camera.top = height / 2 - wy; this.camera.bottom = -height / 2 - wy;
-    this.camera.near = .1; this.camera.far = CAMERA_DISTANCE * 4;
-    this.camera.updateProjectionMatrix();
+    // (As much before the word as behind it: `deepen` needs its depth to be the middle one.)
+    this.camera.near = .1; this.camera.far = CAMERA_DISTANCE * 2 - .1;
+    this.lens = lensDistance(height);
+    this.updateViewCamera();
     this.renderNow();
   }
 
   /**
    * The dot of the i, in page pixels: its centre and its radius. The hero's
    * canvas sits at the top of the page, so screen and page agree at scroll 0.
-   * The stage (webgl/stage) asks for this when it takes the dot over.
+   * The stage (webgl/stage) asks for this when it takes the dot over. As seen from straight in front: the stage turns
+   * what it draws there by the page's parallax itself.
    */
   dotPoint() {
     this.word.updateMatrixWorld(true);
-    const camera = this.updateViewCamera();
+    const camera = this.updateViewCamera(0);
     const box = new THREE.Box3().setFromObject(this.dot);
     const worldCentre = box.getCenter(new THREE.Vector3());
     const centre = worldCentre.clone().project(camera);
@@ -287,9 +294,10 @@ export default class WordmarkScene {
     this.render();
   }
 
-  /** The camera to draw with: facing the word, turned a little toward the pointer (lib/parallax). */
-  updateViewCamera() {
-    aim(this.camera, this.word.position, CAMERA_DISTANCE);
+  /** The camera to draw with: facing the word, turned a little toward the pointer (lib/parallax), and through the same lens as the rest of the page. */
+  updateViewCamera(amount = 1) {
+    aim(this.camera, this.word.position, CAMERA_DISTANCE, amount);
+    deepen(this.camera, this.word.position, this.lens ?? CAMERA_DISTANCE);
     return this.viewCamera = this.camera;
   }
 

@@ -723,11 +723,15 @@ export default function SketchClock({ draw = false }) {
       if (!shown) { shown = true; bend.style.visibility = 'visible'; }
     };
     // Painted every frame while it may be moving: the wrap easing in or out, or the dial growing under it.
+    // (Measured every frame too: the rule scrolls with the page and the clock does not, so a few px of scroll would
+    // otherwise leave the wrap hanging off the line.)
     const tick = () => {
+      measure();
       paint();
       if (!target && state.t <= 0) { gsap.ticker.remove(tick); ticking = false; hide(); }
     };
-    const set = on => {
+    // `now`: at once, the line on its way off the screen.
+    const set = (on, now = false) => {
       // (The line has scrolled away with the header: nothing to bend.)
       if (on && root.hasAttribute('data-afloat')) return;
       if (on === target) return;
@@ -736,8 +740,8 @@ export default function SketchClock({ draw = false }) {
       tween?.kill();
       tween = gsap.to(state, {
         t: on ? 1 : 0,
-        duration: on ? 0.35 : 0.4,
-        delay: on ? 0 : 0.2,          // let the name turn away before the line rises
+        duration: now ? 0.12 : on ? 0.35 : 0.4,
+        delay: on || now ? 0 : 0.2,          // let the name turn away before the line rises
         ease: on ? 'power2.out' : 'power2.inOut',
       });
       if (!ticking) { ticking = true; gsap.ticker.add(tick); }
@@ -887,6 +891,8 @@ export default function SketchClock({ draw = false }) {
       const kick = () => { if (!wait) later(AUTO_CHECK); };
       // The header has scrolled away: a name running by itself goes at once (it comes back with the header: advance).
       const away = () => { if (hovering || navigating()) return; clear(); if (current >= 0 && !stops.includes(document.activeElement)) leave(current); later(AUTO_CHECK); };
+      // And back with the names still showing (the pointer never left the clock): the line makes room for them again.
+      const back = () => { if (hovering || current >= 0) bendRef.current?.set(true); };
       const handlers = stops.map((el, i) => {
         const rest = () => {
           resting = true;
@@ -938,7 +944,7 @@ export default function SketchClock({ draw = false }) {
       });
       root.addEventListener('pointerenter', enter);
       root.addEventListener('pointerleave', exit);
-      cycleRef.current = { stop, enter, kick, away, city: () => city(true) };
+      cycleRef.current = { stop, enter, kick, away, back, city: () => city(true) };
       // First by itself once the page has settled.
       later(AUTO_START);
       return () => {
@@ -1219,7 +1225,8 @@ export default function SketchClock({ draw = false }) {
       root.querySelectorAll('.hero__clock-stop textPath')
         .forEach(t => t.setAttribute('href', alone ? '#hero-clock-arc-afloat' : '#hero-clock-arc'));
       hoverRef.current?.sync();
-      if (alone) { bendRef.current?.set(false); cycleRef.current?.away(); }
+      if (alone) { bendRef.current?.set(false, true); cycleRef.current?.away(); }
+      else cycleRef.current?.back();
     });
     observer.observe(sentinel);
     return () => observer.disconnect();

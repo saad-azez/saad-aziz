@@ -33,7 +33,7 @@ export default function App({ loader }) {
       <SiteBoundary loader={loader}>
         <HeroRoute loader={loader} />
       </SiteBoundary>
-      <Analytics />
+      <Analytics debug={false} />
     </>
   );
 }

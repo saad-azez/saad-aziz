@@ -20,9 +20,12 @@ const smoother = value => { const t = clamp(value); return t ** 3 * (t * (t * 6 
  *              coin stays just as it is on the card (DotStage RING_GO); only
  *              then does it move.
  *   TO_LINE    the card goes and the five years come in, set as a poster: the
- *              coin goes over to its place there, growing, and tips back and
- *              leans, a wheel seen from the side (WHEEL), turning over to the
- *              first stop's tool on the way.
+ *              coin rolls over to its place there, a wheel on a track, down
+ *              into a dip and up into its place, growing as it comes nearer,
+ *              hitting a bump at the foot of the dip that turns it over to the
+ *              first stop's tool; it runs on a little past its place, rocks
+ *              back, and lies back into the wheel seen from the side (WHEEL),
+ *              wobbling as it settles (DotStage ROLL).
  *   STOP       each stop, in turn: the coin holds still, its face showing that
  *              stop's tool (to HOLD), and then the mark melts into the next
  *              stop's, shape into shape (`travel`: DotStage, the face's morph),
@@ -43,7 +46,7 @@ const smoother = value => { const t = clamp(value); return t ** 3 * (t * (t * 6 
  * (components/about).
  */
 export const WHEEL = { tip: 62, lean: 38 };
-export const ABOUT_SCROLL = { CARD: 1, FOLD: .35, TO_LINE: .6, STOP: .95, TO_PROCESS: .9 };
+export const ABOUT_SCROLL = { CARD: .8, FOLD: .35, TO_LINE: .8, STOP: .95, LAST: .18, TO_PROCESS: .9 };
 /** On to the process, of its TO_PROCESS screens: the last stop's mark fading off. */
 const MARK_OUT = [.05, .4];
 /**
@@ -55,7 +58,7 @@ const STOP = { HOLD: .3, WORDS: .5 };
 /** The pinned stretch, in screens, for this many stops. */
 export const aboutScreens = stops => {
   const S = ABOUT_SCROLL;
-  return S.CARD + S.FOLD + S.TO_LINE + S.STOP * stops + S.TO_PROCESS;
+  return S.CARD + S.FOLD + S.TO_LINE + S.STOP * (stops - 1) + S.LAST + S.TO_PROCESS;
 };
 
 /**
@@ -83,7 +86,7 @@ export const aboutFaces = (came, portrait, mark) => [came, portrait, LINE, mark]
 export function aboutTransition(q, stops, reduced = false) {
   const S = ABOUT_SCROLL;
   // (The coin leaves the card once the ring round it has folded away: `held`.)
-  const held = S.CARD + S.FOLD, lineStart = held + S.TO_LINE, lineEnd = lineStart + S.STOP * stops;
+  const held = S.CARD + S.FOLD, lineStart = held + S.TO_LINE, lineEnd = lineStart + S.STOP * (stops - 1) + S.LAST;
   const part = (p, [from, to]) => clamp((p - from) / (to - from));
   const out = {
     seg: 'jump', e: 0, p: 0, stop: 0, travel: 0, melt: 0, along: -1, flips: 0, toss: 0,
@@ -107,14 +110,14 @@ export function aboutTransition(q, stops, reduced = false) {
     // (On the card, and through FOLD still there, just as it is.)
     out.seg = 'card';
     out.e = Math.min(1, q / S.CARD);
-    out.flips = smoother((q / S.CARD - .12) / .45);
+    out.flips = smoother((q - .12) / .45);
   } else if (q < lineStart) {
     out.seg = 'toLine';
     out.p = (q - held) / S.TO_LINE;
     out.e = smoother(out.p);
     out.along = out.e - 1;
-    // (Turned over to the five years' mark early on the way, so it lands in its place already showing it.)
-    out.flips = 1 + smoother((out.p - .05) / .5);
+    // (Turned over to the five years' mark at the foot of its roll, as if it had hit a bump there: DotStage ROLL.)
+    out.flips = 1 + smoother((out.p - .24) / .24);
   } else if (q < lineEnd) {
     out.seg = 'line';
     const u = (q - lineStart) / S.STOP;

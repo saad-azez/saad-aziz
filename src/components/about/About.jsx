@@ -253,20 +253,24 @@ export default function About() {
       words.current?.progress(wordsAt.current / 2);
     };
     // The coin on the card and the ring of reviews round it, in the room between the title and the words under it: the
-    // ring's front reaches down below the coin (stage ringBelow, for the coin's size), so that much room is kept under
-    // it, and on a short screen the coin is made smaller until coin and ring fit with nothing touching.
+    // ring's front reaches down below the coin and its back rises over it at the sides (stage ringBelow, ringAbove, for
+    // the coin's size), so that much room is kept round it, and on a short screen the coin is made smaller until coin
+    // and ring fit with nothing touching. Across, the ring keeps clear of the screen's edges (stage setRingRoom).
     const fitCoin = () => {
       const card = root.querySelector('.about__card');
       const title = card.querySelector('.about__title'), coin = card.querySelector('.about__spot--card'), under = card.querySelector('.about__side');
       root.style.removeProperty('--coin-fit');
       const natural = coin.offsetWidth;
+      const spot = coin.getBoundingClientRect(), cx = spot.left + spot.width / 2;
+      stage.setRingRoom(Math.min(cx, window.innerWidth - cx) - 14);
       // (Between the title's box and the words', less their margins: those are not the coin's.)
       const margin = (node, side) => parseFloat(getComputedStyle(node)[side]) || 0;
       const space = under.getBoundingClientRect().top - margin(under, 'marginTop') - title.getBoundingClientRect().bottom - margin(title, 'marginBottom');
       const above = 12, clear = 16;
       let size = natural;
-      for (let i = 0; i < 4; i++) {
-        const most = Math.floor(space - above - stage.ringBelow(size / 2) - clear);
+      for (let i = 0; i < 6; i++) {
+        // (The ring's back, rising over the coin at its sides, kept off the title too.)
+        const most = Math.floor(space - Math.max(above, stage.ringAbove(size / 2) + 4) - stage.ringBelow(size / 2) - clear);
         if (size <= most) break;
         size = Math.max(64, most);
       }

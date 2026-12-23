@@ -1,90 +1,86 @@
 /**
- * The foot of the page (Footer.jsx), set as the foot of a film poster.
+ * The foot of the page (Footer.jsx): "Hats off."
  *
- * .foot__scene   the hat (FooterHat's canvas), with a line tucked under its brim on either side
- *                (.foot__under), in the dark the band leaves there.
- * .foot__billing every way to find Saad as one billing block: small roles stacked two words high
- *                (.foot__role), big condensed names between them (.foot__name), centred, wrapping.
- * .foot__last    the last line, under a rule.
- *
- * All of it within the page's rails.
+ * .foot__scene   the hat, under the band of its straw (.contact__hat: webgl/footer/FooterHat), and in the clear the band
+ *                leaves on either side of it a word of the line (.foot__side), its tops up to the straw's edge.
+ * .foot__ribbon  the links, on a ribbon the red of the hat's own, woven as it is, from rail to rail.
+ * .foot__last    the last line.
  */
 
-.foot { grid-column: 1 / -1; display: grid; gap: clamp(36px, 5vw, 72px); --foot: 0; }
-
-/*
- * The reveal, off --foot (0 → 1 as the footer comes into view; Footer.jsx), in order: the straw band
- * pours down into the hat, the lines under its brim rise word by word, the credits come in one after
- * another, the last line settles. Words rise out of a little blur and tilt, as the work's and the
- * about's titles do.
- */
-.foot__words .w, .foot__credit {
-  display: inline-block; white-space: pre;
-  opacity: var(--t); transform: translateY(calc((1 - var(--t)) * .6em)) rotate(calc((1 - var(--t)) * 3deg)); filter: blur(calc((1 - var(--t)) * 6px));
+.foot {
+  --foot: 0; --straw: #e8d29c; --ribbon: #a3183a; --ribbon-shade: #6d0f27; --hat: clamp(250px, 42vw, 620px);
+  grid-column: 1 / -1; display: grid; gap: clamp(30px, 3.4vw, 52px); padding-bottom: clamp(18px, 3vh, 30px);
 }
-.foot__credit { display: inline-flex; white-space: normal; --t: clamp(0, calc(var(--foot) * 4.4 - 2.9 - var(--c, 0) * .12), 1); }
-.foot__under .w { --t: clamp(0, calc(var(--foot) * 3 - 1.1 - var(--i) * .12), 1); }
-.foot__label, .foot__mail, .foot__role-line { opacity: clamp(0, calc(var(--foot) * 3 - 1.3), 1); }
-.foot__last { opacity: clamp(0, calc(var(--foot) * 5 - 3.8), 1); translate: 0 calc((1 - clamp(0, calc(var(--foot) * 5 - 3.8), 1)) * 12px); }
-.foot__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.foot__sr { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* ----- the hat, and the lines under its brim ----------------------------- */
+/* ----- the hat, and the line it is in ------------------------------------ */
 
 .foot__scene { position: relative; }
-.foot__under { position: absolute; bottom: clamp(10px, 2vw, 28px); z-index: 1; max-width: min(26%, 300px); }
-.foot__under--left { left: 0; }
-.foot__under--right { right: 0; text-align: right; }
-.foot__label { margin: 0 0 8px; color: var(--ink-3); font-size: var(--step-label); font-weight: 600; letter-spacing: var(--tracking-label); text-transform: uppercase; }
-.foot__invite { margin: 0; color: var(--ink); font: 400 clamp(26px, 2.6vw, 42px)/1 var(--font-editorial); letter-spacing: -.02em; }
-.foot__mail { display: inline-block; margin-top: 12px; color: var(--ink-2); font-size: 14px; text-decoration: none; border-bottom: 1px solid var(--rule); transition: color .3s ease, border-color .3s ease; }
-.foot__mail:hover { color: var(--accent); border-color: var(--accent); }
-.foot__time { margin: 0; color: var(--ink); font: 400 clamp(26px, 2.6vw, 42px)/1 var(--font-editorial); letter-spacing: -.02em; }
-.foot__time span { font-variant-numeric: tabular-nums; }
-.foot__role-line { margin: 12px 0 0; color: var(--ink-2); font-size: 14px; }
+.contact__hat { position: relative; z-index: 1; display: block; width: 100%; height: var(--hat); pointer-events: none;
+  /* Poured in from the top as the footer arrives. */
+  clip-path: inset(0 0 calc((1 - clamp(0, calc(var(--foot) * var(--pour, 1.8)), 1)) * 100%) 0); }
+/* (All in by the time the hat is in view, whole: that is as far down as the page comes for the coin.) */
+.foot__side { --t: clamp(0, calc(var(--foot) * 3.4 - 1.3), 1); --size: clamp(20px, 1.75vw, 30px); --gap: clamp(14px, 1.6vw, 24px); position: absolute; bottom: 0; width: 29%; }
+.foot__side--left { left: 0; }
+.foot__side--right { right: 0; text-align: right; }
+/* (Each comes in from its own side, to the hat. As tall as from its line up to the straw's edge, .62 of the way down the
+   canvas (FooterHat, measureEdge); .725 of the size is a capital.) */
+.foot__big { margin: 0; color: var(--ink); opacity: var(--t); font: 400 min(13.4vw, (var(--hat) * .38 - var(--size) * 2.5 - var(--gap)) / .725)/.8 var(--font-editorial); letter-spacing: -.045em; white-space: nowrap; translate: calc((1 - var(--t)) * -12%) 0; }
+.foot__side--right .foot__big { translate: calc((1 - var(--t)) * 12%) 0; }
+.foot__line { min-height: 2.5em; margin: var(--gap) 0 0; color: var(--ink); opacity: clamp(0, calc(var(--foot) * 3.6 - 1.5), 1); font: 400 var(--size)/1.25 var(--font-editorial); letter-spacing: -.01em; text-wrap: balance; }
+.foot__mail { color: var(--ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; transition: color .3s ease; }
+.foot__mail:hover { color: var(--accent); }
 
-/* ----- the billing block ------------------------------------------------- */
+/* (Once the coin is in the hat, they stay: the page goes back up a little to what is said over it.) */
+.contact[data-phase="sent"] .foot__side { --t: 1; }
+.contact[data-phase="sent"] .foot__line { opacity: 1; }
 
-/* Two rows, centred: the places elsewhere, big; then this page's own, quieter, under them. */
-.foot__billing { display: grid; justify-items: center; gap: clamp(14px, 1.8vw, 22px); }
-.foot__row {
-  display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
-  gap: 14px clamp(28px, 3.4vw, 56px); margin: 0; padding: 0; list-style: none;
+/* ----- the ribbon -------------------------------------------------------- */
+
+.foot__ribbon {
+  display: flex; margin: 0; padding: 0; overflow: hidden; list-style: none;
+  background:
+    linear-gradient(var(--ribbon-shade), transparent 9px, transparent calc(100% - 9px), var(--ribbon-shade)),
+    repeating-linear-gradient(90deg, rgb(0 0 0 / .13) 0 1px, transparent 1px 4px),
+    var(--ribbon);
+  /* Wound on from the left. */
+  clip-path: inset(0 calc((1 - clamp(0, calc(var(--foot) * 3 - 1.75), 1)) * 100%) 0 0);
 }
-.foot__credit { display: inline-flex; align-items: center; gap: clamp(10px, 1vw, 16px); }
-.foot__credit > a + a { margin-left: clamp(-4px, -.2vw, 0px); }
-.foot__role {
-  display: inline-flex; flex-direction: column; align-items: flex-end;
-  color: var(--ink-3); font-size: 9px; font-weight: 600; line-height: 1.1; letter-spacing: .16em; text-transform: uppercase;
-}
-.foot__name {
-  color: var(--ink); font: 700 clamp(26px, 3vw, 48px)/.9 var(--font-body);
-  letter-spacing: -.055em; text-transform: uppercase; text-decoration: none;
-  transition: color .3s ease;
-}
-.foot__name:hover, .foot__name:focus-visible { color: var(--accent); }
-.foot__row--quiet .foot__name { font-size: clamp(18px, 1.7vw, 26px); font-weight: 300; letter-spacing: -.03em; }
+.foot__ribbon li { flex: 1 1 auto; }
+.foot__ribbon a { position: relative; display: grid; gap: 7px; padding: clamp(18px, 1.9vw, 28px) clamp(12px, 1.5vw, 24px); color: #fff4e4; text-decoration: none; }
+/* (Straw, up from under it.) */
+.foot__ribbon a::before { content: ""; position: absolute; inset: 0; background: var(--straw); scale: 1 0; transform-origin: 50% 100%; transition: scale .45s cubic-bezier(.12, 0, .05, 1); }
+.foot__ribbon a > span { position: relative; transition: color .3s ease; }
+.foot__note { font-size: 13px; font-weight: 500; line-height: 1.2; }
+.foot__name { font: 400 clamp(26px, 2.7vw, 44px)/1 var(--font-editorial); letter-spacing: -.02em; white-space: nowrap; }
+.foot__ribbon a:is(:hover, :focus-visible)::before { scale: 1 1; }
+.foot__ribbon a:is(:hover, :focus-visible) > span { color: #4a0c1c; }
+.foot__ribbon a:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
 
 /* ----- the last line ----------------------------------------------------- */
 
-.foot__last { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 24px; padding-top: 18px; border-top: 1px solid var(--rule); color: var(--ink-3); font-size: 12px; letter-spacing: .03em; }
+.foot__last { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 28px; color: var(--ink-2); font-size: 14px; }
 .foot__last p { margin: 0; }
-.foot__top { color: var(--ink-2); text-decoration: none; transition: color .3s ease; }
-.foot__top:hover { color: var(--accent); }
+.foot__last a { color: var(--ink-2); text-decoration: none; transition: color .3s ease; }
+.foot__last a:hover { color: var(--accent); }
 
-/* ----- narrow screens: the lines come out from under the brim ------------ */
+/* ----- narrow screens: the line under the hat ---------------------------- */
 
 @media (max-width: 900px) {
-  .foot__scene { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
-  .foot__scene > canvas { grid-column: 1 / -1; }
-  .foot__under { position: static; max-width: none; }
+  .foot__scene { display: grid; grid-template-columns: auto auto; justify-content: space-between; column-gap: 12px; row-gap: 22px; }
+  /* (The hat is a smaller part of a longer footer here: poured in sooner, to be whole once it is in view.) */
+  .contact__hat { --pour: 4.2; grid-column: 1 / -1; }
+  .foot__side { display: contents; }
+  .foot__big { font-size: 24.5vw; }
+  .foot__line { grid-row: 3; grid-column: 1 / -1; min-height: 0; margin: 0; text-align: left; }
+  .foot__side--right .foot__line { grid-row: 4; }
+  .foot__ribbon { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .foot__name { font-size: clamp(28px, 7.6vw, 44px); }
 }
 @media (max-width: 560px) {
-  .foot__scene { grid-template-columns: 1fr; }
-  .foot__under--right { text-align: left; }
   .foot__last { flex-direction: column; align-items: flex-start; }
+  .foot__last a { padding: 6px 0; }
 }
-
-/* The hat's canvas: a band of its straw across the top, pouring into the hat (webgl/footer/FooterHat). */
-.contact__hat { display: block; width: 100%; height: clamp(250px, 42vw, 620px);
-  /* Poured in from the top as the footer arrives. */
-  clip-path: inset(0 0 calc((1 - clamp(0, calc(var(--foot) * 1.8), 1)) * 100%) 0); }
+@media (prefers-reduced-motion: reduce) {
+  .foot__ribbon a::before { transition: none; }
+}

@@ -1,8 +1,7 @@
 /**
  * Process — the coin taken apart and put back together (components/process; processTransition has the choreography).
  *
- * One pinned screen, the room: the stage draws the coin and its pieces in it (webgl/stage/PuzzleBoard), cut off at the
- * head's line. Its words are a layer of their own over the stage's canvas (.process-words, fixed, moved with the pinned
+ * One pinned screen, the room: the stage draws the coin and its pieces in it (webgl/stage/PuzzleBoard). Its words are a layer of their own over the stage's canvas (.process-words, fixed, moved with the pinned
  * screen as it comes and goes): the headline, one line at a time, each fading in once the last has faded out (the
  * page sets each line's opacity and shift); and the steps round the top of the coin, said as
  * their parts come back in (the page sets each one's fill-opacity).

@@ -1,7 +1,6 @@
 import monogramLetters from '../assets/monogram-letters.svg';
 import monogramRing from '../assets/monogram-ring.svg';
 import portrait from '../assets/portrait.jpeg';
-import { coinLog } from './coinLog.js';
 
 /**
  * The marks, ready for the coin (scripts/build-coin-marks.mjs, from logos/brand): `<file>.png` the face, fitted, and
@@ -131,15 +130,23 @@ const once = (make) => {
   let entry = null;
   return ready => {
     if (!entry) {
+      // Its final size from the start: a texture made from it before the photo is in (a refresh landing on the
+      // about) is sized on the GPU by its first upload, and the photo would not fit a canvas that grew after it.
       const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 512;
       entry = { canvas, done: false, waiting: new Set() };
       const image = new Image();
-      image.src = portrait;
-      image.decode().then(() => make(canvas, image), () => {}).then(() => {
+      const finish = () => {
+        if (entry.done) return;
         entry.done = true;
         entry.waiting.forEach(callback => callback());
         entry.waiting.clear();
-      });
+      };
+      const draw = () => { if (!entry.done) { make(canvas, image); finish(); } };
+      // (decode() can turn a loaded image down, on a reload from the cache: drawn from its load event then.)
+      image.addEventListener('load', () => image.decode().then(draw, draw), { once: true });
+      image.addEventListener('error', finish, { once: true });
+      image.src = portrait;
     }
     if (ready) (entry.done ? ready() : entry.waiting.add(ready));
     return entry.canvas;
@@ -390,7 +397,6 @@ export function markCanvas(tool, onDark, ready) {
       paintSeal(context, tool.slice(SEAL.length));
       finish();
     } else if (!url) {
-      coinLog('mark', key, `${tool}: no mark for it, so the face is set in type (${onDark ? 'dark' : 'light'} ground)`);
       paintName(context, tool, onDark);
       finish();
     } else {
@@ -399,10 +405,9 @@ export function markCanvas(tool, onDark, ready) {
       // Fetched and decoded (off the main thread) once the opening has settled, then painted at the next free moment.
       const paint = () => afterLoader(() => {
         paintMark(context, image);
-        coinLog('mark', key, `${tool}: official mark, ${source} (${onDark ? 'dark' : 'light'} ground)`);
         finish();
       }, `coin mark ${tool}`);
-      const failed = () => { coinLog('mark', key, `${tool}: ${source} failed to load, so the face is set in type`); paintName(context, tool, onDark); finish(); };
+      const failed = () => { paintName(context, tool, onDark); finish(); };
       afterLoader(() => { image.src = url; image.decode().then(paint, () => (image.complete && image.naturalWidth ? paint() : failed())); }, 'coin mark');
     }
   }

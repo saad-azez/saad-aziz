@@ -355,60 +355,57 @@ export const ABOUT = {
   },
 };
 
+/** What a project may cost, in US dollars: a whole site; and something smaller. The lowest figure is the least he takes on. */
+const SITE = ['$2k to $4k', '$4k to $7k', '$7k to $10k', '$10k or more', 'Not sure yet'];
+const PIECE = ['$500 to $1k', '$1k to $2.5k', '$2.5k to $5k', '$5k or more', 'Not sure yet'];
+
 /**
- * The contact: the last page of the journal, torn out for the reader to write
- * on. The letter is the form; the coin is its seal, and once they sign, it is
- * their seal: it turns over to their initials. Sealed, the letter folds into an
- * envelope, the coin stamps it shut with them, and off it goes: straight to
- * Saad's Webflow Forms, through the page's own Form Block named `form`
- * (lib/webflowForm; WEBFLOW.md, "The letter").
+ * The contact: one short form, and the coin beside it, tossed into the hat once it has gone (components/contact).
  *
- * `kinds`: what they can say they are looking for, to circle on the letter
- * (`short` is how it reads in the Forms tab). `budget`: the slider under it, in
- * US dollars. `fields`: the Webflow form's field names, for each part of the letter.
+ * `kinds`: everything he offers (WORK, ABOUT.bench), said as a client would ask for it: what they get, never which tool
+ * it is made in. The most valuable first. `budgets` the figures to pick from; before one is
+ * picked, a whole site's.
  */
 export const CONTACT = {
   index: '03',
   label: 'Contact',
-  title: 'Write on the last page.',
-  lede: 'Every page before this one went live. Tell me about yours in a few short answers, and the letter comes straight to me.',
-  lead: 'and I’m looking for',
-  /** Each project with the budget it usually takes: the slider's range, step and starting figure follow the one picked. */
+  title: 'Start a project',
+  /** Said under the coin: the reader's idea, a piece of it put back by each answer (as the process tells it: `yours`). */
+  coin: ['Your idea, in pieces.', 'Three pieces to go.', 'Two pieces to go.', 'One piece to go.', 'Your idea, made whole.'],
+  /** One question at a time, in this order: the easy ones first, a call last. */
+  asks: {
+    kind: 'What do you need?',
+    budget: 'What’s the budget?',
+    idea: 'Tell me about it.',
+    who: 'And you are?',
+    start: 'Shall we talk it over?',
+  },
   kinds: [
-    { label: 'a 3D website, built in Webflow', short: '3D website, Webflow', budget: { min: 2000, max: 10000, step: 250, typical: 5000 } },
-    { label: 'a 3D website, built in Framer', short: '3D website, Framer', budget: { min: 1500, max: 8000, step: 250, typical: 3500 } },
-    { label: 'a custom-coded 3D website', short: '3D website, custom code', budget: { min: 4000, max: 10000, step: 250, typical: 7000 } },
-    { label: 'a 3D scene alone, in Blender or Spline', short: '3D scene, Blender or Spline', budget: { min: 500, max: 5000, step: 100, typical: 1500 } },
+    { label: '3D website', budgets: SITE },
+    { label: 'Interactive website', budgets: SITE },
+    { label: 'Online store', budgets: SITE },
+    { label: '3D for my site', budgets: PIECE },
+    { label: '3D product models', budgets: PIECE },
+    { label: 'Something else', budgets: PIECE },
   ],
-  /** When they'd like it: tickets on the desk. */
-  timelines: [
-    { label: 'As soon as possible', short: 'ASAP' },
-    { label: 'In a month or two', short: '1–2 months' },
-    { label: 'Whenever it’s right', short: 'Flexible' },
-  ],
-  budget: { lead: 'with a budget of around', min: 1000, max: 10000, step: 500 },
-  nudge: 'drag the coin onto the seal',
-  /** Once they have signed, and the coin has turned over to their own seal. */
-  nudgeSigned: 'it’s your seal now: drag it onto the letter',
-  direct: 'Rather write it yourself?',
-  elsewhere: 'Elsewhere',
-  form: 'Letter',
-  fields: { name: 'Name', email: 'Email', kind: 'Project', budget: 'Budget', when: 'Timeline', idea: 'Message' },
+  budgets: SITE,
+  /** The call they can book: its public Calendly page, shown over the site as it is (Calendar.jsx), and how long it is. */
+  call: { link: 'https://calendly.com/saad-azieiz/30min', minutes: 30 },
   sent: {
-    title: 'Sealed and sent.',
-    text: 'Your letter is with me now. I’ll write back to',
+    title: 'It’s in the hat.',
+    text: 'I have it. I’ll write back to',
+    booked: { title: 'See you then.', text: 'Calendly is sending the invite to' },
   },
   failed: {
-    title: 'It didn’t go.',
-    text: 'The letter couldn’t be sent just now. Try once more, or send it to me by email: it’s all written out for you.',
+    title: 'It bounced out.',
+    text: 'It couldn’t be sent just now. Try once more, or send it by email: it’s all written out for you.',
   },
   credit: 'Designed, modelled and built by me.',
 };
 
 /**
  * The sections, in the order they come down the page: the clock in the header
- * names them in this order (and steps to the next one after a click), and the
- * footer lists them. `id` is the section's element id (lib/sectionLink.js).
+ * names them in this order (and steps to the next one after a click). `id` is the section's element id (lib/sectionLink.js).
  * Add a section to the page, add it here, in its place.
  */
 export const SECTIONS = [
@@ -419,13 +416,17 @@ export const SECTIONS = [
 ];
 
 /**
- * The foot of the page, set as the credits at the foot of a film poster: the
- * hat over it all, a line under its brim on either side, then every way to find
- * Saad as one billing block (small stacked roles, big names), then the last line.
+ * The foot of the page: "Hats off.", the hat itself in the middle of it; the links on a ribbon like the hat's own; and
+ * the last line.
  */
 export const FOOTER = {
-  invite: { label: 'The next page', text: 'is yours to write.' },
-  billing: { hire: ['hire', 'me on'], follow: ['follow', 'me on'], source: ['the', 'source'], pages: ['the', 'pages'], write: ['or', 'write'] },
-  pages: SECTIONS,
+  /** One word either side of the hat, which finishes the sentence itself. */
+  words: ['Hats', 'off.'],
+  thanks: 'You made it down to the last straw.',
+  invite: 'Got an idea? Drop it in the hat.',
+  /** What each link on the ribbon is for, over its name. */
+  ribbon: { hire: 'Hire me', LinkedIn: 'Connect', X: 'Follow', GitHub: 'See the code', email: 'Write to me' },
+  /** The privacy page (privacy/index.html). */
+  privacy: { label: 'Privacy', href: '/privacy/' },
   top: 'Back to the top',
 };

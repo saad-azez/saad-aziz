@@ -17,6 +17,21 @@ const SPAN = 1.5;
 export const DOCK = [[1, 0], [2, 1], [1, 2], [0, 1], [2, 0], [2, 2], [0, 2], [0, 0]];
 
 const FLAT = [[0, 0], [1, 0]];
+/**
+ * How far from a sharp corner (a tab's neck, a seam's end at the rim) an outline has no other point, in cells: more than
+ * the pieces' bevel (PuzzleBoard BEVEL). The bevel sets the outline in by its own width, and a point nearer a corner
+ * than that would be set in past it: the line would cross itself, and the face be filled in across a socket.
+ */
+const CLEAR = .063;
+
+/**
+ * Where along their edges the coin's tabs stand (`down` and `across`, as cutBoard has them), where not by chance: moved
+ * out of the way of what is said across the middle of each piece's back (puzzleLabels), so it has its room there.
+ */
+const TABS = {
+  down: [[, .45, .4], [, .4], [, .55, .6]],
+  across: [[], [.45], [.45, , .6]],
+};
 
 /** A seeded run of numbers, 0 → 1, the same every time for the same seed. */
 function seeded(seed) {
@@ -28,7 +43,7 @@ function seeded(seed) {
  * An edge's line, from (0, 0) to (1, 0), its tab standing out toward +y: along the edge to the neck, up it and out
  * round the head (wider than the neck, so it holds), and down the neck again.
  */
-function tabLine({ at, neck, rise, head }) {
+export function tabLine({ at, neck, rise, head }) {
   const points = [[0, 0], [at - neck, 0]];
   const cubic = (a, b, c, d, n = 10) => {
     for (let i = 1; i <= n; i++) {
@@ -43,7 +58,12 @@ function tabLine({ at, neck, rise, head }) {
   }
   cubic([at + head, rise], [at + head, rise - head * .75], [at + neck - .012, rise * .45], [at + neck, 0]);
   points.push([1, 0]);
-  return points;
+  // (None too near the neck's two corners: CLEAR. The line is all but straight there.)
+  const corners = [[at - neck, 0], [at + neck, 0]];
+  return points.filter(([x, y]) => corners.every(([cx, cy]) => {
+    const d = Math.hypot(x - cx, y - cy);
+    return d < 1e-9 || d > CLEAR;
+  }));
 }
 
 /**
@@ -113,20 +133,17 @@ function insideDisc(shape, cx, cy, radius, sides = 192) {
   return out;
 }
 
-/** `loop` again as `count` points evenly spaced along it (so the rim's arcs and the tabs are as fine as each other). */
-function resample(loop, count) {
-  const n = loop.length, lengths = [0];
-  for (let i = 1; i <= n; i++) {
-    const [ax, ay] = loop[i - 1], [bx, by] = loop[i % n];
-    lengths.push(lengths[i - 1] + Math.hypot(bx - ax, by - ay));
-  }
-  const total = lengths[n], out = [];
-  for (let k = 0, i = 0; k < count; k++) {
-    const want = total * k / count;
-    while (lengths[i + 1] < want) i++;
-    const t = (want - lengths[i]) / ((lengths[i + 1] - lengths[i]) || 1), [ax, ay] = loop[i], [bx, by] = loop[(i + 1) % n];
-    out.push([ax + (bx - ax) * t, ay + (by - ay) * t]);
-  }
+/**
+ * `loop` with every stretch longer than `step` split evenly, its own points all kept (so the rim's arcs and the tabs
+ * are as fine as each other). A stretch splits the same whichever way it is run, so an edge two pieces share is the
+ * very same line, point for point, on both: each knob fills its socket exactly.
+ */
+function densify(loop, step) {
+  const out = [];
+  loop.forEach((p, i) => {
+    const q = loop[(i + 1) % loop.length], n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / step));
+    for (let k = 0; k < n; k++) out.push([p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n]);
+  });
   return out;
 }
 
@@ -136,10 +153,17 @@ function resample(loop, count) {
  * out from each corner's two edges, and goes astray where they run straight on: the face then folds over itself.)
  */
 function tidy(loop, home) {
-  const onRim = loop.map(([x, y]) => {
+  let onRim = loop.map(([x, y]) => {
     const ax = x + home[0], ay = y + home[1], d = Math.hypot(ax, ay);
     return d > .996 ? [ax / d - home[0], ay / d - home[1]] : [x, y];
+  }).filter(([x, y], i, all) => {
+    const [px, py] = all[(i + all.length - 1) % all.length];
+    return Math.hypot(x - px, y - py) > 1e-6;
   });
+  // (Nor any too near where a seam meets the rim: CLEAR, and half as far again, a corner piece's ends being sharper.)
+  const rim = ([x, y]) => Math.hypot(x + home[0], y + home[1]) > 1 - 1e-6;
+  const ends = onRim.filter((p, i) => rim(p) && !(rim(onRim[(i + onRim.length - 1) % onRim.length]) && rim(onRim[(i + 1) % onRim.length])));
+  onRim = onRim.filter(p => ends.every(e => e === p || Math.hypot(p[0] - e[0], p[1] - e[1]) > CLEAR * 1.5 / SPAN));
   return onRim.filter((p, i) => {
     const a = onRim[(i + onRim.length - 1) % onRim.length], b = onRim[(i + 1) % onRim.length];
     const ux = p[0] - a[0], uy = p[1] - a[1], vx = b[0] - p[0], vy = b[1] - p[1];
@@ -154,10 +178,16 @@ function tidy(loop, home) {
  */
 export function discPieces(seed = 23) {
   const board = cutBoard(3, 3, seed), cell = 1 / SPAN;
+  Object.entries(TABS).forEach(([way, rows]) => rows.forEach((row, i) => row.forEach((at, k) => { board[way][i][k].at = at; })));
+  // The middle's cut the same either way across (its right edge its left's mirror, its top and bottom tabs centred),
+  // so turned over it still fits its own place exactly: it lies there face down while the eight are drawn back in round
+  // it, each knob into its own socket.
+  board.down[1][2] = { ...board.down[1][1], sign: -board.down[1][1].sign };
+  board.across[1][1].at = board.across[2][1].at = .5;
   const piece = (c, r) => {
     const home = [(c - 1) * cell, (1 - r) * cell];
     const cut = insideDisc(pieceOutline(board, c, r).map(([x, y]) => [(x - .5) * cell, (.5 - y) * cell]), -home[0], -home[1], 1);
-    const outline = tidy(resample(cut, c === 1 && r === 1 ? 220 : 260), home);
+    const outline = tidy(densify(cut, .012), home);
     const middle = [0, 1].map(k => outline.reduce((sum, p) => sum + p[k], 0) / outline.length);
     return { c, r, home, outline, middle };
   };

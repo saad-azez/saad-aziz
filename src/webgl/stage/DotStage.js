@@ -7,16 +7,17 @@ import { reducedMotion } from '../../brand/motion.js';
 import RopeScrollbar from './RopeScrollbar.js';
 import ReviewRing from './ReviewRing.js';
 import { Band } from './Band.js';
+import { Medal } from './Medal.js';
 import { Puzzle } from './PuzzleBoard.js';
 import { processTransition, wordTurn } from './processTransition.js';
 import { coinWords, loadWordsFace, MINE, YOURS } from './coinWords.js';
-import { moreTransition, MORE } from './moreTransition.js';
+import { moreTransition, MORE, JOIN, joinTransition } from './moreTransition.js';
 import { coinTransition, splitAt, ROW, FLIGHT, CENTRE, STICK } from './coinTransition.js';
 import { aboutTransition, aboutFaces, LINE, ABOUT_SCROLL, WHEEL } from './aboutTransition.js';
 import { markCanvas, morphField, MORPH, isDark, hasMark, COIN_SKILLS, MONOGRAM, PORTRAIT, MESH, ASCII, portraitPhoto, asciiAtlas, PORTRAIT_PLAIN, PORTRAIT_MASK } from '../coinMarks.js';
-import { COIN_LOG, coinLog } from '../coinLog.js';
 import { startTour, stepTour, endTour, tourShown, tourFooting, stationAt, HIGH_TIME, TOSS } from './ropeTour.js';
 import { warmGently, afterLoader, siteSettled } from '../gpuWork.js';
+import { carry, carrying, wheeling } from '../../lib/smoothScroll.js';
 import { perf } from '../../lib/perf.js';
 import Book, { itemAt, ringSize, VIEW, PAGE_ASPECT, COVER_LIFT, BOOK as MAKE } from './Book.js';
 import { coverColours, COVER_STICKER } from './bookCovers.js';
@@ -26,10 +27,9 @@ import { JOURNAL } from '../../content/journal.js';
 import { landing, stepSpring } from './leafMotion.js';
 import { viewHeight } from '../../lib/viewport.js';
 import { pixelRatio } from '../../lib/device.js';
-import { gliding, scrollToY, catchWheel, wheeling } from '../../lib/smoothScroll.js';
 import { clamp, mix } from '../../lib/math.js';
 import { recoverContext } from '../contextRecovery.js';
-import { onParallax, aim } from '../../lib/parallax.js';
+import { onParallax, aim, FOV, lensDistance } from '../../lib/parallax.js';
 import { setSectionLanding } from '../../lib/sectionLink.js';
 import CoinLens from './coinLens.js';
 
@@ -68,12 +68,21 @@ const SCROLL_PACE = { ROPE: .65, ZOOM: .72, HOLD: 0, SHUT: .8, RECEDE: .55, GAP:
  * Scrolled back above the about, it hops back onto the rope the same way.
  * The jump waits for the coin to be standing on a tag, `settled` s after it
  * landed there (hopDue), so it always leaves from that spot and comes back to it.
- * The page goes with it each way, once it is in the air (gliding to the card, or
- * back to the end of the work), so it lands as its place arrives;
- * unless something else is gliding the page already (a link to the contact,
- * passing through), when the coin simply goes along.
+ * So that it need not wait long, it is not tossed on along the rope while the
+ * reader is on the way there (within `near` screens of the about, and scrolling
+ * down in the last `coming` ms).
+ * A toss it is in the middle of when it is wanted is over `hurry` times as fast.
+ * The reviews' ring starts to form round its place while it is still coming (from `ring` of the way), so it lands
+ * into it, and there is never an empty screen with a coin alone on it.
+ * On a wheel, the coin and the page go together (smoothScroll `carry`): the moment the about's screen starts to
+ * show (`wheel`: how far up it is to go, and under what it goes back, scrolled up), the coin is off and takes the page
+ * with it, so it lands as its place arrives; and the same back up. The page never stops for it, and a reader who
+ * turns the wheel back has it at once, the coin turning back too.
+ * Moved any other way (a finger, the keys, the rope, a link passing through) the page is left alone (`hand`: the
+ * same two), and the coin follows its place wherever that is; still below the screen, it waits for it at the foot
+ * of the screen, `peek` of its radius inside.
  */
-const HOP = { time: 1.1, crouch: .18, sag: 24, recoil: [2.3, 5], height: .26, land: .13, settled: .3 };
+const HOP = { wheel: [.02, .98], hand: [.18, .42], near: .6, coming: 250, time: .95, crouch: .16, sag: 24, recoil: [2.3, 5], height: .26, land: .13, settled: .03, hurry: 2.2, ring: .5, peek: .55 };
 
 export const SCROLL = {
   /** The rope leaving the word to become the scrollbar, before anything else moves. */
@@ -98,7 +107,7 @@ export const SCROLL = {
   FOLD: 0,
 };
 
-export const FOV = 30;
+export { FOV };
 /**
  * Half-turns the coin makes on the i as the window opens: the hero's next
  * skill passes, and it lands on the first tool of the project on show.
@@ -204,6 +213,8 @@ const WIPE = { time: .55 };
 const COPY_RISE = 22;
 /** Half the rope's thickness on the screen (px; RopeScrollbar DIAMETER), for the coin to stand on top of it. */
 const ROPE_HALF = 2;
+/** The fastest the coin goes between the book, the rope and the about on its way back (screens' heights a second): easeOver. */
+const FASTEST = 4.6;
 const UPRIGHT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 2);
 /**
  * The book turning on its own: it rests on a page until the coin has been
@@ -229,19 +240,44 @@ const LIT = { on: .7, off: .9 };
  */
 const ABOUT_COIN = { turns: 1, rope: .35 };
 /**
+ * From the card to the five years (aboutTransition TO_LINE), the coin rolls there, a wheel on a track: down into a dip
+ * (`dip`: how far below the lower of the two places its foot goes, of the screen's height) and up into its place,
+ * turning `turns` whole times as it goes, growing as it comes nearer, a little tipped back (`tilt`, of the wheel's tip)
+ * as a rolling thing is; it runs on past its place and rocks back (`past` of the way), and lies back into
+ * the wheel (from `lie` of the way), wobbling as it settles (`wobble`, `tipWobble`: how quickly the lean and the tip
+ * swing) as a coin settling on a table does.
+ *
+ * And it is the reader's as it goes: it leans into the scroll (`lean` rad a screen a second, at most `most` rad) and
+ * swings back upright when the scroll stops (`jig`: the spring, rad/s and damping); stopped half way, it rocks where
+ * it stands (`rock` px, `rockRate` rad/s); it turns its face a little toward the pointer (`look` rad at most, `follow`
+ * /s).
+ */
+const ROLL = {
+  dip: .3, turns: 1, tilt: .28, past: .07, lie: .58, wobble: 7, tipWobble: 6,
+  lean: .22, most: .32, jig: [11, .28], rock: 7, rockRate: 2.3, look: .2, follow: 4,
+};
+/**
+ * The coin's echoes as it rolls (stepEchoes): copies of it where it was along its track, stacked close behind it as a
+ * smear of coins is in a long exposure: one every `space` of its width back along the way it came, `count` at most,
+ * each as big as the coin was there (`shrink` a little more each, further back) and turned as the coin is. Drawn one by one from the back, each whole over the ones behind it and the coin whole
+ * over them all (render): a stack, never one through another. Out over `out` (of the way: in from, full by, going from,
+ * gone by), closing up into the coin as it settles.
+ */
+const ECHO = { count: 12, space: .09, shrink: .985, step: .0015, out: [.02, .12, .6, .82] };
+/**
  * The reviews' ring round the coin on the card, going: it folds away, all of it, before the coin moves at all.
  * Scrolling on, over the about's FOLD (aboutTransition: after the card's stretch, the coin held just as it is), the
  * fold done `done` of the way through it so the coin is still a moment longer once the ring has gone; the coin
- * jumping back to the rope, by the clock, in `shut` s. Coming, the moment the coin lands on the card, it is worn into
- * being over `open` s (ReviewRing: as the hero's rope is worn away), and once it is `pop` of the way there the card's
+ * jumping back to the rope, by the clock, in `shut` s. Coming, as the coin comes down onto the card (HOP ring), it is worn into
+ * being over `open` s (webgl/wear.glsl: as the hero's rope is worn away), and once it is `pop` of the way there the card's
  * words pop up (components/about, data-pop), going again before it does, the same way backwards.
  */
-const RING_GO = { done: .85, shut: .45, open: 1.5, pop: .62 };
+const RING_GO = { done: .85, shut: .45, open: .9, pop: .5 };
 /**
  * Down on the card, the coin turns over to him by itself, by the clock, whether or not the reader scrolls on: a
  * `wait` s after it lands, over `time` s. (Scrolling on turns it too, aboutTransition `flips`; whichever is further.)
  */
-const CARD_TURN = { wait: .15, time: 1 };
+const CARD_TURN = { wait: 0, time: .7 };
 /**
  * The ring the coin becomes after the process (stepBand): how far it turns round its own axis with the scroll once it
  * is formed (rad/px), and its outer radius at radius 1 (Band: so the ring is as big as its place).
@@ -295,7 +331,7 @@ void main() {
 const ASCII_RAMP = ASCII.ramp.length.toFixed(1), ASCII_ALL = (ASCII.ramp.length + ASCII.scramble.length).toFixed(1);
 const FACE_FRAGMENT = /* glsl */ `
 uniform vec3 uColor, uShade, uHighlight, uMark, uAsciiInk, uAsciiHot, uWallDeep, uWallLit;
-uniform float uRoughness, uMarkOpacity, uMode, uOnDark, uCells, uTime, uWipe, uMorph, uGlint;
+uniform float uRoughness, uMarkOpacity, uMode, uOnDark, uCells, uTime, uWipe, uMorph;
 uniform sampler2D uMask, uMaskOld, uGlyphs, uPhoto, uSubject, uMorphA, uMorphB;
 varying vec3 vView, vNormal;
 varying vec2 vUv;
@@ -410,9 +446,6 @@ void main() {
   vec3 color = shadeSurface(vView, normalize(vNormal));
   vec4 mark = uMode > 2.5 ? morphed() : uMode > .5 ? portrait(vUv) : printed();
   vec3 face = mix(color, mark.rgb, mark.a * uMarkOpacity);
-  // A glint (uGlint 0 → 1): a band of light (the letters' own glint) run once across the face, corner to corner, as a new coin catches it.
-  float band = (vUv.x + vUv.y) * .5 - (uGlint * 1.5 - .25);
-  face += uHighlight * exp(-band * band / .0035) * sin(3.14159265 * uGlint) * .9;
   gl_FragColor = vec4(face, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -492,6 +525,10 @@ class DotStage {
     this.backFrom = null;
     /** The reader's hand on the coin on the card: its turn and spin, whether held, the pointer over it, a tap's ring. */
     this.coinHand = { angle: 0, spin: 0, held: false, over: false, from: 0, target: null, rest: 0 };
+    /** The coin rolling to the five years: its lean into the scroll (a spring, rad), and the scroll it last saw (screens). */
+    this.rollJig = { a: 0, v: 0, q: null };
+    /** How far it is turned toward the pointer (-1 → 1 across, down), followed smoothly. */
+    this.aboutLook = { x: 0, y: 0 };
   }
 
   get mounted() { return Boolean(this.renderer); }
@@ -520,8 +557,11 @@ class DotStage {
     this.makeCoin();
     this.band = new Band(this.coinScene);
     this.band.paint(this.palette);
+    this.medal = new Medal(this.coinScene);
+    this.medal.paint(this.palette);
     this.makeRow();
     this.warm(this.coinScene, this.coin);
+    afterLoader(() => this.warm(this.coinScene, this.band?.group), 'ring shaders');
     // The book, its covers plain.
     // The book: its covers the journal (written on, with stickers to peel), drawn again once its fonts and pictures are in.
     const onChange = () => { this.renderUntil = performance.now() + 100; };
@@ -570,6 +610,7 @@ class DotStage {
     this.faces.forEach(face => face.material.dispose());
     this.asciiTextures?.forEach(texture => texture.dispose());
     this.band?.dispose();
+    this.medal?.dispose();
     this.puzzle?.dispose();
     this.puzzle = null;
     this.row?.coins.forEach(coin => coin.faces.forEach(face => face.material.dispose()));
@@ -581,6 +622,9 @@ class DotStage {
     this.blank = null;
     this.ropebar.dispose();
     this.ring?.dispose();
+    this.echoes = null;
+    this.echoScene = null;
+    this.echoesOut = 0;
     this.ring = null;
     this.ropebar = null;
     this.renderer.dispose();
@@ -648,6 +692,7 @@ class DotStage {
       this.ring.onResize = () => this.about?.onRingResize?.();
       this.ring.paint(this.palette);
       this.ring.setView(this.viewW ?? window.innerWidth, this.viewH ?? window.innerHeight);
+      this.ring.room = this.ringRoom;
     }
     // Its faces drawn now, while nothing moves (the portrait's engraving takes a moment).
     [MONOGRAM, ...about.faces].forEach(face => this.maskFor(face));
@@ -725,8 +770,8 @@ class DotStage {
         ready = project === this.active || this.spin.clock >= this.spin.change - HIGH_TIME / 2 - TOSS.crouch;
       }
     }
-    // (`stay`: the jump into the about is waiting for it, so it is not tossed on: hopDue.)
-    return { project, tools: this.projectTools(project), ready, auto: this.autoplay, stay: Boolean(this.hop.want) };
+    // (`stay`: the jump into the about is waiting for it, or soon will be, so it is not tossed on: hopDue.)
+    return { project, tools: this.projectTools(project), ready, auto: this.autoplay, stay: Boolean(this.hop.want) || this.nearAbout() };
   }
 
   /* ----- the book in the hand ------------------------------------- */
@@ -1149,6 +1194,43 @@ class DotStage {
     this.tour = null;
   }
 
+  /**
+   * The coin changing hands on its way through the work (the rope, the way to and from it, the hop from the about):
+   * wherever the next has it, it goes there from where it was last drawn, over a moment, and never jumps. Not when the
+   * page itself has jumped (a link, the scrollbar). Returns whether it is still on its way.
+   */
+  easeOver(dt, vh) {
+    const coin = this.coin, by = this.aboutOn ? (this.hop.phase === 'rope' ? 'down' : this.hop.phase) : this.balancing() ? 'rope' : 'way', ease = this.easing ??= { x: 0, y: 0 };
+    // (Off the rope into the hop, and off the card, it leaves from where it stands: only turned back in mid-air, or
+    // come to the work, is it handed over.)
+    const last = this.drawn, before = this.heldBy, air = before === 'up' || before === 'down';
+    const moved = by !== before && (by === 'way' || !this.aboutOn || (air && (by === 'up' || by === 'down')));
+    const capped = !this.aboutOn || by === 'down';
+    this.heldBy = by;
+    if (reducedMotion || !coin.visible || this.k < 1 || Math.abs(this.scrolled) > vh * .4) ease.x = ease.y = 0;
+    else if (moved && last) { ease.x = last.x - coin.position.x; ease.y = last.y - coin.position.y; }
+    else {
+      const k = Math.exp(-dt * 9);
+      ease.x *= k;
+      ease.y *= k;
+      // And never faster than the eye can follow: between the book and the rope it has only a little scroll to go in,
+      // and a hard flick is over that in a frame or two.
+      const most = FASTEST * vh * Math.max(dt, 1 / 60), x = coin.position.x + ease.x, y = coin.position.y + ease.y;
+      const far = last ? Math.hypot(x - last.x, y - last.y) : 0;
+      if (capped && far > most) {
+        ease.x = last.x + (x - last.x) * most / far - coin.position.x;
+        ease.y = last.y + (y - last.y) * most / far - coin.position.y;
+      }
+    }
+    const left = Math.abs(ease.x) + Math.abs(ease.y) > .2;
+    if (left) {
+      coin.position.x += ease.x;
+      coin.position.y += ease.y;
+    }
+    this.drawn = coin.visible ? { x: coin.position.x, y: coin.position.y } : null;
+    return left;
+  }
+
   /** Off the rope: it stands empty, sagging by itself; the coin lands at its place on it (seatAt). */
   restRope() {
     const walk = this.walk, c = this.seatAt();
@@ -1345,7 +1427,7 @@ class DotStage {
     this.renderer.setPixelRatio(DPR());
     this.renderer.setSize(width, height, false);
     // The camera sits so that the plane z = 0 is the screen, a pixel a unit.
-    const distance = (height / 2) / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+    const distance = lensDistance(height);
     this.distance = distance;
     this.camera.aspect = width / height;
     this.camera.far = distance + 5000;
@@ -1379,6 +1461,8 @@ class DotStage {
     this.book?.paint(this.palette);
     this.ring?.paint(this.palette);
     this.band?.paint(this.palette);
+    this.medal?.paint(this.palette);
+    this.medalKey = null;
     this.puzzle?.paint(this.palette);
     this.renderUntil = performance.now() + 100;
   }
@@ -1423,7 +1507,7 @@ class DotStage {
           uRoughness: { value: .48 },
           uMarkOpacity: { value: 0 },
           uMask: { value: this.blankMask() }, uMaskOld: { value: this.blankMask() }, uWipe: { value: 1 },
-          uMorphA: { value: this.blankMask() }, uMorphB: { value: this.blankMask() }, uMorph: { value: 0 }, uGlint: { value: 0 },
+          uMorphA: { value: this.blankMask() }, uMorphB: { value: this.blankMask() }, uMorph: { value: 0 },
           uMode: { value: 0 }, uOnDark: { value: 0 }, uCells: { value: 42 }, uTime: { value: 0 },
           uGlyphs: { value: glyphs }, uPhoto: { value: photo }, uSubject: { value: subject },
           uWallDeep: { value: new THREE.Color() }, uWallLit: { value: new THREE.Color() },
@@ -1806,6 +1890,7 @@ class DotStage {
     this.processOn = false;
     this.ring?.hide();
     if (this.band?.group.visible) this.band.hide();
+    this.medal?.hide();
     this.bandOn = false;
     // Draw the empty frame now: the scroll may already have stopped, and a
     // coin left painted on this canvas would sit beside the letter's own dot.
@@ -2103,12 +2188,11 @@ class DotStage {
     count();
     // The coin over everything, except while it lies in its seat on the cover: then it is part of the book.
     if (!(this.coinSeated && this.coin.visible && this.pose?.onBook)) this.renderer.clearDepth();
-    // The process's puzzle (the coin in pieces), under the head's line only.
+    // The process's puzzle (the coin in pieces), down to the foot of its screen.
     if (this.puzzle?.group.visible) {
-      const height = this.viewH || window.innerHeight, { top = 0, bottom = height } = this.puzzleClip ?? {};
-      const below = Math.min(height, bottom), above = Math.max(0, Math.min(below, top));
+      const height = this.viewH || window.innerHeight, below = clamp(this.puzzleFoot ?? height, 0, height);
       this.renderer.setScissorTest(true);
-      this.renderer.setScissor(0, height - below, this.viewW || window.innerWidth, below - above);
+      this.renderer.setScissor(0, height - below, this.viewW || window.innerWidth, below);
       this.renderer.render(this.puzzle.scene, this.camera);
       count();
       this.renderer.setScissorTest(false);
@@ -2117,6 +2201,16 @@ class DotStage {
     // rope it stands on (below), or the parallax would lift it off the rope.
     const coinTurn = this.pose?.onBook ? 1 : 1 - (this.tightrope ?? 0);
     if (this.cameraPivot && coinTurn < 1) aim(this.camera, this.cameraPivot, this.distance, coinTurn);
+    // The coin's echoes (stepEchoes), the furthest back first, each drawn whole over the ones before it, and the coin
+    // whole over them all: a stack of coins, never one through another.
+    if (this.echoesOut) {
+      for (let i = this.echoesOut - 1; i >= 0; i--) {
+        this.renderer.clearDepth();
+        this.renderer.render(this.echoes[i], this.camera);
+        count();
+      }
+      this.renderer.clearDepth();
+    }
     this.renderer.render(this.coinScene, this.camera);
     count();
     this.renderer.clearDepth();
@@ -2134,69 +2228,86 @@ class DotStage {
 
   /* ----- the about: the other side of the coin ----------------------- */
 
-  /* ----- the contact: the seal ------------------------------------------ */
+  /* ----- the contact: the coin, struck ---------------------------------- */
 
   /**
-   * The contact (components/contact): `{ proxy, pose }`. The coin there is the
-   * letter's seal, and it goes wherever `proxy` is: an element on the page the
-   * size of the coin, which the reader drags and the contact flies about (so
-   * the page's own layout, scroll and animations carry it). `pose`, changed by
-   * the contact: whether it is `shown`, how much bigger it is held (`lift`, as
-   * it is raised to stamp), how far it has turned over (`spin`, rad), its lean
-   * (`tiltX`, `tiltY`, rad, as it is dragged or shakes its head) and whether it
-   * is at `rest` (then it leans toward the pointer by itself), and its face: the
-   * one the reader has `seen` and the one it is turning to (`face`; either
-   * null for Saad's monogram, or coinMarks sealFace, the reader's own seal).
+   * The contact (components/contact): `{ proxy, pose, step }`. The coin there is the ring's own, shut again (stepBand) and
+   * pressed with Saad's mark (Medal). It stands where `proxy` is, an element on the page the size of it; or, tossed into
+   * the hat, at `pose.at`, `{ x, y, r }` px on the screen. `pose`, changed by the contact: whether it is `shown`, how much
+   * nearer it is held (`lift`), how far it is turned over (`spin`) and its lean (`tiltX`, `tiltY`; rad). `step`, called
+   * first each frame, lets the contact set them. `open`, 0 or
+   * 1, whether it is cut into its pieces; `out0`…`out3`, how far out each is, and `glow0`…`glow3`, how its cut edges glow.
    */
   setContact(contact) {
     this.contact = contact;
-    if (this.renderer && contact) this.maskFor(MONOGRAM);
+    this.medalKey = null;
     this.renderUntil = performance.now() + 100;
+    if (contact && this.medal) afterLoader(() => this.engraveMedal(), 'medal');
   }
 
-  /** The seal, this frame, on top of whatever came before. Returns whether to draw. */
-  stepContact(dt) {
-    const contact = this.contact, coin = this.coin;
-    const box = contact?.pose.shown ? contact.proxy.getBoundingClientRect() : null;
-    const vh = this.viewH || window.innerHeight;
-    const on = Boolean(box && box.width > 0 && box.bottom > -box.height && box.top < vh + box.height);
-    if (!on) {
-      if (!this.contactOn) return false;
-      this.contactOn = false;
-      // Off the screen (above or below), and nothing else has it: out of sight.
-      if (!this.aboutOn || this.aboutWasGone) coin.visible = false;
+  engraveMedal() {
+    this.warm(this.coinScene, this.medal?.group);
+    this.medal?.engrave(window.innerWidth <= 600 ? 768 : 1024).then(() => { this.medalKey = null; this.renderUntil = performance.now() + 100; });
+  }
+
+  /**
+   * Where the coin is on its way from the ring's screen to the contact's place for it, `e` of the way (joinTransition):
+   * `{ x, y, r }`, px on the screen. (With nowhere to go, the form sent and its place gone, it stays in the middle.)
+   */
+  joinPlace(e, travel) {
+    const more = this.about?.more, box = this.contact?.proxy.getBoundingClientRect();
+    if (!box?.width) return null;
+    const to = { x: box.left + box.width / 2, y: box.top + box.height / 2, r: box.width / 2 };
+    if (e >= 1 || !more) return to;
+    const { x, y } = more.spot, r = more.spot.r / BAND.outer;
+    // (Across before it is down: round the form, not over it.)
+    const over = 1 - (1 - travel) ** 2;
+    return { x: x + (to.x - x) * over, y: y + (to.y - y) * travel, r: r + (to.r - r) * travel };
+  }
+
+  /** The coin in the contact, this frame. Returns whether to draw. */
+  stepContact() {
+    const pose = this.contact?.pose, medal = this.medal, vh = this.viewH || window.innerHeight, e = this.joined ?? 0;
+    if (!medal) return false;
+    this.contact?.step?.();
+    // (Coming apart goes on a little past the ring's own scroll, as the form stands still.)
+    const t = joinTransition(e >= 1 ? this.joinedOn ?? 1.1 : e);
+    const at = pose?.shown && (pose.at ? e >= 1 : e >= JOIN.LOCK) ? pose.at ?? this.joinPlace(e, t.travel) : null;
+    if (!at || at.r <= 0 || at.y + at.r * 1.5 < 0 || at.y - at.r * 1.5 > vh) {
+      if (!medal.group.visible) return false;
+      medal.hide();
+      this.medalKey = null;
       return true;
     }
-    this.contactOn = true;
-    const pose = contact.pose;
-    const x = box.left + box.width / 2, y = box.top + box.height / 2, r = box.width / 2 * (1 + pose.lift);
-    coin.visible = true;
-    coin.position.set(x, -y, 0);
-    coin.scale.setScalar(r);
-    coin.quaternion.identity();
-    // The seal: Saad's monogram, or once they have signed, the reader's own. The side toward them shows the one they
-    // have seen (`seen`); a new one (`face`) goes on the side facing away, and comes round as the coin turns over.
-    const facing = mod(Math.round(pose.spin / Math.PI), 2);
-    this.paintFace(this.faces[facing], pose.seen ?? MONOGRAM);
-    this.paintFace(this.faces[1 - facing], pose.face ?? MONOGRAM);
-    this.faces.forEach(side => { side.material.uniforms.uMarkOpacity.value = 1; });
-    this.spinner.rotation.y = pose.spin;
-    // Held still at rest: only the contact's own pose turns it (nothing moves by itself, nor follows the pointer).
-    this.aligner.rotation.set(pose.tiltX, pose.tiltY, 0);
+    // (Coming in, it leans into its place and out again, so the light runs over what is being struck.)
+    const swing = Math.sin(Math.PI * clamp((e - JOIN.LOCK) / (1 - JOIN.LOCK), 0, 1));
+    const now = {
+      x: at.x, y: at.y, r: at.r * (1 + pose.lift), spin: pose.spin, tiltX: pose.tiltX + swing * .22, tiltY: pose.tiltY - swing * .5,
+      strike: t.strike, weld: t.weld, open: pose.open && t.cut,
+      out: [pose.out0, pose.out1, pose.out2, pose.out3].map(v => v * t.out),
+      glow: [pose.glow0, pose.glow1, pose.glow2, pose.glow3].map(v => Math.max(v, pose.open ? Math.sin(Math.PI * clamp((t.cut + t.out) / 2, 0, 1)) : 0)),
+    };
+    // (Still, and as it was: nothing to draw.)
+    const key = Object.values(now).flat().map(v => v.toFixed(4)).join();
+    if (medal.group.visible && key === this.medalKey) return false;
+    this.medalKey = key;
+    medal.place(now);
     return true;
   }
 
   /* ----- the process: the puzzle --------------------------------------- */
 
   /**
-   * The process, laid out by components/process: `{ top, height, vh, clip, disc, spots, labels, tall }` — its place on
-   * the page (px); how far down its pinned screen the puzzle starts (`clip`: the head's line); and on the pinned screen
+   * The process, laid out by components/process: `{ top, height, vh, disc, spots, labels, tall }` — its place on
+   * the page (px); and on the pinned screen
    * the coin's place, `{ x, y, r }`, where each of its eight outer pieces goes as it comes apart (`spots`), what each is
    * (`labels`), and whether the screen is upright (Puzzle build).
    */
   setProcess(process) {
     this.process = process;
     this.puzzleBuilt = false;
+    // (Its pieces made ahead, in a quiet moment, not in the frame the blade first cuts: buildPuzzle.)
+    afterLoader(() => this.buildPuzzle(), 'puzzle');
     this.renderUntil = performance.now() + 100;
   }
 
@@ -2206,7 +2317,7 @@ class DotStage {
    * is the about's). There, once the light starts to show its seams, the puzzle takes
    * over from it (Puzzle place): the coin itself in pieces, put together, the same size, thickness and light, so what
    * changes in view is only the seams coming up; it opens, scatters and is drawn back in, and once its seams have shut
-   * again the coin takes over from it, where it is, and a glint runs over it. Returns whether to draw.
+   * again the coin takes over from it, where it is. Returns whether to draw.
    */
   stepProcess(dt, scroll) {
     const process = this.process, coin = this.coin, puzzle = this.puzzle;
@@ -2235,12 +2346,11 @@ class DotStage {
       coin.quaternion.identity();
       this.aligner.rotation.set(0, 0, 0);
       this.ring?.hide();
-      // What it says on both sides (whichever is up), face on (coinSays); and once it is whole again, a glint run over it.
+      // What it says on both sides (whichever is up), face on (coinSays).
       this.faces.forEach(side => {
         this.paintFace(side, YOURS);
         side.material.uniforms.uMask.value = this.coinSays(m);
         side.material.uniforms.uMarkOpacity.value = 1;
-        side.material.uniforms.uGlint.value = t.glint;
       });
       this.spinner.rotation.y = Math.round(this.spinner.rotation.y / Math.PI) * Math.PI;
       return true;
@@ -2248,18 +2358,22 @@ class DotStage {
     // Opened up: the puzzle, as thick as the coin is at its size.
     coin.visible = false;
     this.ring?.hide();
-    if (!this.puzzleBuilt) {
-      const body = this.coinBody.geometry;
-      body.computeBoundingBox();
-      puzzle.build(process, (body.boundingBox.max.z - body.boundingBox.min.z) * disc.r);
-      this.puzzleBuilt = true;
-    }
+    this.buildPuzzle();
     puzzle.group.visible = true;
-    // (Cut off at the head's line as its screen comes up, and at the head, which stays, as it scrolls away; and at the
-    // foot of its screen.)
-    this.puzzleClip = { top: off >= 0 ? process.clip + off : process.clip, bottom: off + vh };
+    // (Cut off at the foot of its screen only: a piece may pass up through the head, behind the clock.)
+    this.puzzleFoot = off + vh;
     puzzle.place({ m, off, t, words: this.coinSays(m), reduced: reducedMotion });
     return true;
+  }
+
+  /** The process's puzzle, as thick as the coin is at its size there (once for each layout: Puzzle build). */
+  buildPuzzle() {
+    const process = this.process, puzzle = this.puzzle;
+    if (this.puzzleBuilt || !process || !puzzle || !this.coinBody) return;
+    const body = this.coinBody.geometry;
+    body.computeBoundingBox();
+    puzzle.build(process, (body.boundingBox.max.z - body.boundingBox.min.z) * process.disc.r);
+    this.puzzleBuilt = true;
   }
 
   /* ----- after the process: the ring -------------------------------- */
@@ -2270,14 +2384,13 @@ class DotStage {
    * its pinned screen's place on the page, and on it the ring's place and size, `{ x, y, r }`, and the band of words'
    * box, `{ top, bottom, left, right }`, px; and what is engraved round it). All of it with the scroll:
    *
-   *   arrive   the coin following the reader down out of the process (the puzzle shut into it again: stepProcess) to the middle of the
-   *            new screen, face on, turning once round its middle as it comes;
-   *   melt     a ring of light running out over its face to the rim, the reader's words washed off before it (its faces'
-   *            print-on wipe, run backwards and by the scroll);
-   *   form     the plain coin, swapped for the ring's first shape (face on, they are the same), punched out: a hole
-   *            opening at its middle, then its rim deepening into a band as it tips into its lean (BAND_POSE), turning;
-   *   engrave  the words written round it;
-   *   thread   the band of words, as the page draws it out through the ring, threaded: what of the ring is behind it
+   *   toss     the coin tossed down out of the process (the puzzle shut into it again: stepProcess) to the middle of the
+   *            new screen, end over end, the reader's words going over with it: it comes up plain;
+   *   cut      the plain coin, swapped for the ring's first shape (face on, they are the same), its middle cut out by
+   *            the puzzle's blade; its rim opening round it and deepening into a band as it tips into its lean (BAND_POSE);
+   *   core     the middle, a coin of its own, spun inside the ring until it lies flat, edge on: a line;
+   *   engrave  the words written round the ring;
+   *   thread   the band of words, as the page pulls that line out through the ring, threaded: what of the ring is behind it
    *            seen only faintly through it.
    *
    * After that it turns round its axis as the reader scrolls, and goes with the screen once it scrolls on. Returns
@@ -2288,16 +2401,17 @@ class DotStage {
     if (!more || !band) return false;
     const vh = more.vh, m = (scroll - more.top) / vh;
     const off = clamp(scroll, more.top, more.top + more.height - vh) - scroll;
-    const R = more.spot.r / BAND.outer, x0 = more.spot.x, y0 = more.spot.y + off;
+    const R = more.spot.r / BAND.outer;
+    let x0 = more.spot.x, y0 = more.spot.y + off;
     const faces = this.faces;
-    // (The coin's faces, given back their own mark once the scroll has gone back up past the wash.)
-    const unwash = () => {
-      if (!this.bandWashed) return;
-      this.bandWashed = false;
-      faces.forEach(face => { face.material.uniforms.uWipe.value = 1; });
-    };
-    if (m <= -1 || y0 < -R * 2.4) {
-      unwash();
+    // Past its screen, the ring goes on to the contact, shutting into the coin (joinTransition); from there it is the
+    // contact's (stepContact). With less motion it scrolls away with its screen, and the coin is in its place.
+    const past = m - (more.height - more.vh) / vh;
+    this.joined = reducedMotion ? (past > 0 ? 1 : 0) : clamp(past, 0, 1);
+    this.joinedOn = reducedMotion ? 1.1 : clamp(past, 0, 1.1);
+    const joining = this.joined > 0 && !reducedMotion && Boolean(this.contact);
+    if (past > 0) this.coin.visible = false;
+    if (m <= -1 || (joining ? this.joined >= JOIN.LOCK : y0 < -R * 2.4)) {
       const was = this.bandOn;
       this.bandOn = false;
       if (band.group.visible) band.hide();
@@ -2306,9 +2420,8 @@ class DotStage {
     }
     this.bandOn = true;
     const t = moreTransition(m, reducedMotion);
-    const zAxis = this._zAxis ??= new THREE.Vector3(0, 0, 1);
-    if (t.form <= 0) {
-      // The coin itself: on its way down to the middle of the screen, then there, face on, its mark washed off.
+    if (t.cut <= 0) {
+      // The coin itself: tossed down to the middle of the screen, then there, face on and plain.
       band.hide();
       // (From its place in the puzzle, scrolling away with the process's screen.)
       const process = this.process;
@@ -2316,46 +2429,44 @@ class DotStage {
       const from = process ? process.disc : about.piece;
       const fromY = from.y + (end - scroll);
       const e = t.arrive;
-      const x = from.x + (x0 - from.x) * e, y = fromY + (y0 - fromY) * e, r = from.r + (R - from.r) * e;
+      const x = from.x + (x0 - from.x) * e, y = fromY + (y0 - fromY) * e, r = (from.r + (R - from.r) * e) * (1 + (reducedMotion ? 0 : MORE.TOSS.near * Math.sin(Math.PI * e)));
       this.coin.visible = true;
       this.coin.position.set(x, -y, 0);
       this.coin.scale.setScalar(r);
-      // (Face on; and, as it comes, once round its own middle, a coin set down spinning.)
-      this.coin.quaternion.setFromAxisAngle(zAxis, reducedMotion ? 0 : -TAU * e);
+      const over = this._tossAxis ??= new THREE.Vector3(Math.cos(MORE.TOSS.lean), Math.sin(MORE.TOSS.lean), 0);
+      this.coin.quaternion.setFromAxisAngle(over, t.toss);
       this.aligner.rotation.set(0, 0, 0);
       this.ring?.hide();
-      // (The reader's words, both sides, as the process left them: not whatever the journey above gave its faces.)
-      faces.forEach(face => { this.paintFace(face, YOURS); face.material.uniforms.uMarkOpacity.value = 1; face.material.uniforms.uGlint.value = 0; });
-      if (t.melt > 0) {
-        this.bandWashed = true;
-        const mark = this.maskFor(YOURS), blank = this.blankMask();
-        faces.forEach(face => {
-          const u = face.material.uniforms;
-          u.uMode.value = 0;
-          u.uMaskOld.value = mark;
-          u.uMask.value = blank;
-          u.uWipe.value = t.melt;
-        });
-      } else unwash();
+      // (The reader's words, as the process left them, on the side that is up until it has gone over, and on neither
+      // after that. With less motion it is not tossed, and they fade.)
+      const up = Math.abs(Math.round(this.spinner.rotation.y / Math.PI)) % 2;
+      faces.forEach((face, side) => {
+        this.paintFace(face, YOURS);
+        face.material.uniforms.uMarkOpacity.value = reducedMotion ? 1 - t.fade : side === up && t.toss < Math.PI ? 1 : 0;
+      });
       return true;
     }
     // The ring: punched out of the coin, tipping into its lean, engraved; turning round its axis as the reader goes on.
-    unwash();
     this.coin.visible = false;
     this.ring?.hide();
+    const j = joining ? joinTransition(this.joined) : null, shape = j ?? { depth: t.tilt, hole: t.hole, engrave: t.engrave, heat: t.heat };
+    const place = j && this.joinPlace(this.joined, j.travel), size = place?.r ?? R;
+    if (place) { x0 = place.x; y0 = place.y; } else if (j) y0 = more.spot.y;
     const pose = this._bandPose ??= new THREE.Quaternion().setFromEuler(new THREE.Euler(...BAND_POSE.euler, 'YXZ'));
     const turned = this._bandTurned ??= new THREE.Quaternion();
-    turned.slerpQuaternions(this._still ??= new THREE.Quaternion(), pose, t.tilt);
-    const formed = Math.max(0, m - MORE.FORM[1]);
+    turned.slerpQuaternions(this._still ??= new THREE.Quaternion(), pose, shape.depth);
+    if (j) turned.premultiply((this._tumble ??= new THREE.Quaternion()).setFromAxisAngle((this._tumbleAxis ??= new THREE.Vector3(Math.cos(JOIN.lean), Math.sin(JOIN.lean), 0)), j.tumble));
+    const formed = Math.max(0, m - MORE.TILT[1]);
     // The band of words as it is drawn out through the ring: a thread from its middle to the rails, then opening.
     const b = more.band, cy = (b.top + b.bottom) / 2 + off, half = Math.max(1.5, (b.bottom - b.top) / 2 * t.open);
     band.place({
-      x: x0, y: y0, r: R, quaternion: turned,
-      spin: reducedMotion ? BAND_POSE.spin : BAND_POSE.spin * t.tilt + formed * vh * BAND.turn,
-      hole: smootherStep(clamp(t.form / MORE.hole, 0, 1)), depth: t.tilt, engrave: t.engrave,
-      band: t.thread > 0 ? { top: cy - half, bottom: cy + half, left: x0 - (x0 - b.left) * t.thread, right: x0 + (b.right - x0) * t.thread } : null,
+      x: x0, y: y0, r: size, quaternion: turned,
+      spin: reducedMotion ? BAND_POSE.spin : BAND_POSE.spin * shape.depth + formed * vh * BAND.turn,
+      cut: t.cut, heat: shape.heat, hole: shape.hole, depth: shape.depth, engrave: shape.engrave,
+      band: t.thread > 0 && !j ? { top: cy - half, bottom: cy + half, left: x0 - (x0 - b.left) * t.thread, right: x0 + (b.right - x0) * t.thread } : null,
       viewH: this.viewH || window.innerHeight, dpr: this.renderer.getPixelRatio(),
     });
+    band.placeCore(j?.core ?? t.core, { x: x0, y: j ? y0 : cy, r: size, cut: t.cut, heat: shape.heat, hole: shape.hole, thin: 3 });
     return true;
   }
 
@@ -2408,6 +2519,7 @@ class DotStage {
       this.aboutCame = this.aboutTurned = this.hopMarks = null;
       if (!this.tour) this.faces.forEach(mesh => { mesh.rotation.z = 0; });
       this.ring?.hide();
+      this.stepEchoes(null);
       this.ringOpen = 0;
       this.cardClock = 0;
       this.reportAbout(aboutTransition(-1, about?.stops ?? 1, reducedMotion));
@@ -2420,17 +2532,20 @@ class DotStage {
     const { card, line } = about;
     // (Still down on the card as its screen begins to go back down the page: it is on the card until the hop takes it.)
     if (state.seg === 'jump' && this.hop.phase === 'card') Object.assign(state, { seg: 'card', e: 0 });
+    // Its place on the card still below the screen: it waits for it at the foot of the screen (HOP peek).
+    const foot = vh - card.r * HOP.peek, waits = q < 0 && card.y - q * vh > foot;
     // Down on the card, it turns over to him by itself (CARD_TURN), so his sides, the ring and the words under it all
     // come without another scroll.
-    this.cardClock = this.hop.phase !== 'card' ? 0 : state.seg === 'card' ? this.cardClock + dt : this.cardClock;
+    this.cardClock = this.hop.phase !== 'card' || waits ? 0 : state.seg === 'card' ? this.cardClock + dt : this.cardClock;
     if (state.seg === 'card') {
       const turn = reducedMotion ? (this.cardClock > 0 ? 1 : 0) : smootherStep(clamp((this.cardClock - CARD_TURN.wait) / CARD_TURN.time, 0, 1));
       state.flips = Math.max(state.flips, turn);
     }
-    // The reviews' ring: worn into being the moment the coin is down on the card (and staying as it turns between his
+    // The reviews' ring: worn into being as the coin comes down onto the card (and staying as it turns between his
     // sides and as it goes over to the five years, where it folds with the scroll), worn away again as the coin goes
     // back up to the rope. By the clock, steadily, so it plays the same both ways.
-    const ringWant = this.hop.phase === 'card' && (state.seg === 'card' || state.seg === 'toLine') ? 1 : 0;
+    const coming = this.hop.phase === 'up' && this.hop.t >= HOP.ring && (state.seg === 'jump' || state.seg === 'card');
+    const ringWant = !waits && (coming || (this.hop.phase === 'card' && (state.seg === 'card' || state.seg === 'toLine'))) ? 1 : 0;
     this.ringOpen = reducedMotion ? ringWant
       : ringWant ? Math.min(1, this.ringOpen + dt / RING_GO.open) : Math.max(0, this.ringOpen - dt / RING_GO.shut);
     // The card's words, once the ring is nearly there: they pop up (and go before it does).
@@ -2440,19 +2555,14 @@ class DotStage {
     // The about's screen: coming up from below (its top's distance down the screen), pinned (0), or scrolled away.
     const offset = clamp(scroll, about.top, about.top + about.height - vh) - scroll;
     const gone = offset < -vh - about.card.r;
-    if (gone) { coin.visible = false; this.ring?.hide(); return this.aboutWasGone !== (this.aboutWasGone = true); }
+    if (gone) { coin.visible = false; this.ring?.hide(); this.stepEchoes(null); return this.aboutWasGone !== (this.aboutWasGone = true); }
     this.aboutWasGone = false;
 
-    // (A curve from `a` through `b` to `c`, `t` of the way: past its end for a `t` over 1.)
-    const curve = (a, b, c, t) => ({ x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * b.x + t * t * c.x, y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * b.y + t * t * c.y });
-    // (Out past where it is going and back, `over` of the way: an ease that overshoots.)
-    const past = (t, over) => 1 + (over + 1) * (t - 1) ** 3 + over * (t - 1) ** 2;
-    // (Arriving with a wobble: past, back, and still, as a thing set down does, `u` of the way.)
-    const settle = (u, swing) => (u <= 0 ? 0 : u >= 1 ? 1 : 1 - Math.exp(-5 * u) * Math.cos(swing * u) * (1 - u ** 6));
     let x, y, r, roll = 0, tipK = 0, leanK = 0;
     const e = state.e;
     // Squashed and stretched (across, and up and down the screen), as a thing with some give in it is.
     let sx = 1, sy = 1, leap = 0;
+    this.stepRollJig(dt, q, state.seg === 'toLine' && !reducedMotion);
     if (state.seg === 'jump') {
       // Its place on the card, coming up the screen with it (the hop takes it there: stepHop).
       ({ x, y, r } = card);
@@ -2460,16 +2570,11 @@ class DotStage {
     } else {
       if (state.seg === 'card') ({ x, y, r } = card);
       else if (state.seg === 'toLine') {
-        // Over to the five years: a swoop up and round, down into its place, a touch past it and back, growing (and
-        // a touch over its size) and spinning into place; then, already showing its first mark, it is set down as
-        // the wheel, tipping and leaning with a wobble, as a wheel stood up does.
-        const p = clamp(state.p, 0, 1), go = reducedMotion ? e : past(p, 1.05);
-        ({ x, y } = curve(card, { x: mix(card.x, line.x, .62), y: Math.min(card.y, line.y) - vh * .15 }, line, go));
-        r = mix(card.r, line.r, reducedMotion ? e : past(p, 1.7));
-        if (!reducedMotion) roll = (1 - past(p, 0)) * .9;
-        const u = clamp((p - .3) / .7, 0, 1);
-        tipK = reducedMotion ? e : settle(u, 9);
-        leanK = reducedMotion ? e : settle(u, 7);
+        // Rolled over to the five years, a wheel on a track (rollPose), stopped half way rocking where it stands.
+        const p = clamp(state.p, 0, 1);
+        const mid = reducedMotion ? 0 : Math.sin(Math.PI * p) * (1 - Math.min(1, Math.abs(this.rollJig.a) / ROLL.most * 1.5));
+        ({ x, y, r, roll, tipK, leanK } = this.rollPose(p, card, line, vh, Math.sin(performance.now() / 1000 * ROLL.rockRate) * ROLL.rock * mid));
+        if (reducedMotion) roll = 0;
       } else if (state.seg === 'line') {
         // A wheel, in its place, holding still but for its mark melting from stop to stop; and while it does, it
         // breathes: swelling and lifting a touch, its face opening to the reader, rocking, and settling again.
@@ -2480,7 +2585,7 @@ class DotStage {
           r *= 1 + .045 * breath;
           y -= vh * .014 * breath;
           tipK = 1 - .11 * breath;
-          roll = .055 * Math.sin(TAU * state.travel) * breath;
+          roll += .055 * Math.sin(TAU * state.travel) * breath;
         }
       } else {
         // On to the process: straightening up out of the wheel, face on, as it goes across to its place in the middle of
@@ -2493,11 +2598,20 @@ class DotStage {
       }
       y += offset;
     }
+    if (waits) y = foot;
+    // Where the journey has it this frame (the rope's coin apart: the hop has that), should the reader have gone on up
+    // past the rope: the hop back ends there instead (stepHop).
+    const own = this._own ??= { q: new THREE.Quaternion(), a: new THREE.Vector3() };
+    Object.assign(own, { x: coin.position.x, y: -coin.position.y, z: coin.position.z, r: coin.scale.x });
+    own.q.copy(coin.quaternion);
+    own.a.set(this.aligner.rotation.x, this.aligner.rotation.y, this.aligner.rotation.z);
     // In the air between the rope and the card (or crouched to go): the hop has it.
-    const hopped = this.stepHop(dt, scroll, { x, y, r }, vh);
+    // (The ring keeps to that place: the coin comes into it, and leaves it.)
+    const place = { x, y, r };
+    const hopped = this.stepHop(dt, scroll, place, vh, own), stray = hopped?.stray ?? 0;
     if (hopped) ({ x, y, r, sx, sy, leap } = hopped);
     coin.visible = true;
-    coin.position.set(x, -y, 0);
+    coin.position.set(x, -y, own.z * stray);
     coin.scale.set(r * sx, r * sy, r);
     this.aboutPose = { x, y, r };
     // Rolled about its own middle; and through the five years, a wheel seen from the side: tipped, its face turned
@@ -2511,6 +2625,18 @@ class DotStage {
       lean.setFromAxisAngle(zAxis, WHEEL.lean * d * leanK);
       tip.setFromAxisAngle(this._xAxis ??= new THREE.Vector3(1, 0, 0), WHEEL.tip * d * tipK);
       coin.quaternion.premultiply(tip).premultiply(lean);
+    }
+    // The reader's: on its way to the five years and there, it turns its face a little toward the pointer, and rolling,
+    // it leans into the scroll (ROLL).
+    const looking = reducedMotion || hopped ? 0 : state.seg === 'toLine' || state.seg === 'line' ? 1 : state.seg === 'toProcess' ? 1 - e : 0;
+    const look = this.aboutLook, follow = 1 - Math.exp(-ROLL.follow * dt);
+    look.x += (looking * clamp((this.pointer.x - x) / (about.vh * .8), -1, 1) - look.x) * follow;
+    look.y += (looking * clamp((this.pointer.y - y) / (about.vh * .8), -1, 1) - look.y) * follow;
+    const jig = this.rollJig.a;
+    if (Math.abs(look.x) + Math.abs(look.y) + Math.abs(jig) > 1e-4) {
+      const turn = this._lookTurn ??= new THREE.Quaternion(), euler = this._lookEuler ??= new THREE.Euler();
+      turn.setFromEuler(euler.set(look.y * ROLL.look, look.x * ROLL.look + jig, -jig * .35));
+      coin.quaternion.premultiply(turn);
     }
 
     // Its faces: the tool the jump off the rope turned up (below), the portrait, each stop's tool, the process. The
@@ -2527,21 +2653,29 @@ class DotStage {
     this.coinInHand = inHand && state.e < 1;
     // (A tap kept for once it is his to turn lapses if the coin leaves the card first.)
     if (this.hop.phase !== 'card' || state.seg !== 'card') this.coinHand.queued = false;
-    const spun = this.stepHand(dt, inHand, state.e);
+    // (Turned over to the five years, what is left of the reader's spin runs out with it: it is never a turn more.)
+    const spun = this.stepHand(dt, inHand, state.e) * clamp(2 - state.flips, 0, 1);
     let turned = state.flips + spun / Math.PI;
     // Hopping back up to the rope, it turns back from whichever of his sides was up to the tool it came with as it
     // crouches, so it leaves showing that, as it does on the way here.
     const back = this.hop.phase === 'down';
     if (back) {
-      this.backFrom ??= turned;
+      // (Whole turns are no turns: only which side is up counts, the portrait at 1 or his other at 2; 0 is the tool.)
+      this.backFrom ??= state.flips >= 1 - 1e-3 ? turned - 2 * Math.ceil((turned - 2.5) / 2) : turned;
       Object.assign(this.coinHand, { angle: 0, target: 0, spin: 0, held: false, rest: 0 });
       turned = reducedMotion ? 0 : this.backFrom * (1 - smootherStep(clamp(this.hop.t / HOP.crouch, 0, 1)));
     } else this.backFrom = null;
     const base = this.flip.angle, at = Math.floor(turned + 1e-6);
     const his = i => (mod(i - 1, 2) === 0 ? PORTRAIT : MESH);
-    const face = i => (inHand || (back && i >= 1) ? his(i) : list[clamp(i, 0, list.length - 1)]);
+    // (Off the card, his sides until it turns over to the five years, and never past those: what it says in the process is
+    // put on it only once it is on its way there, below.)
+    const still = state.seg === 'toLine' && state.flips < 1 + 1e-3;
+    const face = i => (inHand || still || (back && i >= 1) || (state.seg === 'toLine' && i < 1) ? his(i) : list[clamp(i, state.seg === 'jump' || state.seg === 'card' || hopped ? 0 : 1, 2)]);
     const front = Math.round(base / Math.PI) + at;
-    if (hopped && turned < 1e-3) {
+    if (hopped && stray && Math.abs(leap) >= .75) {
+      // (Making for its place on the way: its faces are the journey's, from as they turn away.)
+      this.hopMarks = null;
+    } else if (hopped && turned < 1e-3) {
       // Tossed between the rope and the card, it turns up another tool, as a toss on the rope does: over into the
       // about, from the one it stood on the rope showing to another; and back onto the rope, to its tag's own again.
       // It goes end over end once, so its other side is seen on the way: that side takes the tool it is going to
@@ -2562,7 +2696,6 @@ class DotStage {
     }
     this.faces.forEach(side => {
       side.material.uniforms.uMarkOpacity.value = 1;
-      side.material.uniforms.uGlint.value = 0;
     });
     this.spinner.rotation.y = base + Math.PI * turned;
     // On to the process: the last stop's mark fades off its face, and then it starts saying how a project goes. (Once
@@ -2588,11 +2721,16 @@ class DotStage {
       const leaving = smootherStep(clamp((q - ABOUT_SCROLL.CARD) / (ABOUT_SCROLL.FOLD * RING_GO.done), 0, 1));
       const open = this.ringOpen * (1 - leaving);
       if (open < .001) this.ring.hide();
-      else this.ring.place({ x, y, r, open, dt, dpr: this.renderer.getPixelRatio(), camera: this.camera });
+      else this.ring.place({ ...place, open, dt, dpr: this.renderer.getPixelRatio(), camera: this.camera });
     }
 
     // Held still on the card: only its leap turns it (nothing moves by itself, nor follows the pointer).
-    this.aligner.rotation.set(TAU * ABOUT_COIN.turns * leap, 0, 0);
+    this.aligner.rotation.set(TAU * ABOUT_COIN.turns * leap + own.a.x * stray, own.a.y * stray, own.a.z * stray);
+    // (Making for its place on the way, not the rope: turned as it is there by the time it is.)
+    if (stray) coin.quaternion.slerp(own.q, stray);
+    // Rolling to the five years, its echoes behind it (stepEchoes: they copy it as it is now, so they come last).
+    this.aboutScreenOffset = offset;
+    this.stepEchoes(state.seg === 'toLine' && !hopped ? clamp(state.p, 0, 1) : null, card, line, vh);
     return true;
   }
 
@@ -2604,19 +2742,30 @@ class DotStage {
    */
   hopDue() {
     const hop = this.hop, enter = this.aboutEnter, moved = this.scrolled ?? 0;
-    if (enter <= 0 || moved < 0) {
-      hop.want = false;
-      if (hop.caught) { hop.caught = false; catchWheel(false); }
-    } else if (enter > .02 && moved > 0 && gliding() !== 'hop' && !hop.want) {
-      hop.want = true;
-      // Sent there by the wheel, however hard: the page stops where it is and the wheel does nothing more until the
-      // coin is down on the card (stepHop), so a flick can never carry the page on past the about. (Flung past its top
-      // already, the hop takes the page back to it.)
-      if (!reducedMotion && !gliding() && wheeling()) { hop.caught = true; catchWheel(true); }
-    }
+    if (enter <= 0 || moved < 0) hop.want = false;
+    else if (moved > 0 && enter > (wheeling() ? HOP.wheel : HOP.hand)[0]) hop.want = true;
     if (enter >= 1) return true;
     const tour = this.tour;
     return Boolean(hop.want && (!tour || (tour.phase === 'stand' && tour.t >= HOP.settled)));
+  }
+
+  /** Whether the rope is there for the coin to stand on: in the copy, with the coin's way (the scroll) as far as it. */
+  ropeThere() {
+    return Boolean(this.work?.rope && this.ropeLine() && this.k >= TIGHTROPE.from + TIGHTROPE.span * .55 && !this.pose.onBook && this.liftNow() >= 1);
+  }
+
+  /** Whether the reader is on the way down into the about, and nearly there (HOP near, coming). */
+  nearAbout() {
+    const about = this.about, now = performance.now();
+    if (!about || !this.engaged) return false;
+    if ((this.scrolled ?? 0) > 0) this.hop.downAt = now;
+    return now - (this.hop.downAt ?? -Infinity) < HOP.coming && (about.top - window.scrollY) / about.vh < 1 + HOP.near;
+  }
+
+  /** The hop takes the page with it to `top`, over what is left of it (null: it goes alone). */
+  takePage(top) {
+    this.hop.sure = top == null ? 0 : 1;
+    if (top != null) carry(top, Math.max(.3, (1 - this.hop.t) * HOP.time));
   }
 
   /**
@@ -2629,37 +2778,32 @@ class DotStage {
    * (ropeAway) while the coin is off it. Returns the coin's pose ({ x, y, r,
    * sx, sy, leap }) while the hop has it, or null once it is on the card.
    */
-  stepHop(dt, scroll, target, vh) {
-    const hop = this.hop, enter = this.aboutEnter, was = hop.phase, about = this.about;
-    const moved = this.scrolled ?? 0;
+  stepHop(dt, scroll, target, vh, own) {
+    const hop = this.hop, enter = this.aboutEnter, was = hop.phase;
+    const moved = this.scrolled ?? 0, wheel = !reducedMotion && wheeling(), [on, off] = wheel || carrying() ? HOP.wheel : HOP.hand, about = this.about;
     // Into the about (scrolling down past the end of the work, or there already), or back out of it (scrolling up
-    // off the card, or above it already). The page is taken there once the coin is in the air (not if something
-    // else is gliding it already).
-    const other = gliding(), ours = other === 'hop', take = !reducedMotion && !other;
+    // off the card, or above it already).
     // (Off the rope only once hopDue says so: stepAbout asks it before coming here.)
-    if (was === 'rope' || (was === 'down' && (enter >= 1 || (enter > .02 && moved > 0 && !ours)))) {
-      Object.assign(hop, { phase: 'up', heading: 'card', t: was === 'down' ? 1 - hop.t : 0, launch: null, page: (enter < 1 || hop.caught) && take ? about.top : null });
-    } else if ((was === 'up' || was === 'card') && (enter <= 0 || (enter < .98 && moved < 0 && !ours))) {
+    if (was === 'rope' || (was === 'down' && (enter >= 1 || (enter > on && moved > 0)))) {
+      Object.assign(hop, { phase: 'up', heading: 'card', t: was === 'down' ? 1 - hop.t : 0, launch: null });
+      this.takePage(wheel && enter < 1 ? about.top : null);
+    } else if ((was === 'up' || was === 'card') && (enter <= 0 || (enter < off && moved < 0))) {
       // From where it was last drawn (kept on the screen: its place on the card may be scrolled away below already).
-      if (hop.caught) { hop.caught = false; catchWheel(false); }
       const last = this.aboutPose ?? target, start = { x: last.x, y: Math.min(last.y, vh - last.r * .6), r: last.r };
-      Object.assign(hop, { phase: 'down', heading: 'rope', want: false, t: was === 'up' ? 1 - hop.t : 0, start, launch: null, page: enter > 0 && take ? about.top - about.vh : null });
+      Object.assign(hop, { phase: 'down', heading: 'rope', want: false, t: was === 'up' ? 1 - hop.t : 0, start, launch: null, astray: this.ropeThere() ? 0 : 1 });
+      this.takePage(wheel && enter > 0 ? about.top - vh : null);
     }
     if (reducedMotion && hop.phase !== 'rope' && hop.phase !== 'card') hop.phase = hop.phase === 'up' ? 'card' : 'rope';
     const { phase } = hop;
-    if (COIN_LOG && was !== phase) coinLog('hop', phase, `the coin ${was} → ${phase} (about enter ${enter.toFixed(3)}, scrolled ${moved.toFixed(0)}px)`);
     this.ropeAway = phase === 'rope' ? 0 : 1;
     if (phase === 'rope' || phase === 'card') return null;
     const t = hop.t = Math.min(1, hop.t + dt / HOP.time);
-    // Off the ground: the page goes now, to arrive as the coin lands.
-    if (hop.page != null && t >= HOP.crouch) {
-      const ease = k => (k < .5 ? 4 * k * k * k : 1 - (2 - 2 * k) ** 3 / 2);
-      scrollToY(hop.page, { duration: Math.max(.3, (1 - t) * HOP.time), easing: ease, lock: true, by: 'hop' });
-      hop.page = null;
-    }
-
+    // How far it can count on the page getting there with it: wholly, until the reader takes the page back.
+    if (!carrying() && t < .97) hop.sure = Math.max(0, (hop.sure ?? 0) - dt / .25);
     // The rope under it at scroll `at` (it goes up the screen with the work), its low point sagging `dip`: the coin
     // sits in the V it makes, on both sides of it (a line y = k|x| touches an ellipse a, b at √(a²k² + b²)).
+    // (Going back, its place on the rope as that is now: it may have come into the about without ever standing there.)
+    if (phase === 'down' && this.ropeLine()) this.aboutFrom = this.ropeStand();
     const from = this.aboutFrom ?? { ...target, c: .5 };
     const rope = this.ropeLine(), c = clamp(from.c ?? .5, .02, .98), span = rope ? rope.x1 - rope.x0 : 1;
     const seat = (dip, sx = 1, sy = 1, at = scroll) => (rope ? rope.y + dip + this.walk.droop * 4 * c * (1 - c) - ROPE_HALF : from.y + from.r)
@@ -2670,13 +2814,15 @@ class DotStage {
     };
     // Over in its arc (`f` 0 → 1: the flight, then the landing), stretched by its speed, turning end over end,
     // growing (or shrinking) to its size there; landing squashed and standing up again. It makes for where its place
-    // will be once the page has got there (`home`), and for where it is (`live`) as it comes down.
-    const flight = (a, home, live, f) => {
+    // will be once the page has got there with it (`home`), coming down onto where that is (`live`); with the page
+    // the reader's (`sure` 0), for where it is just now, wherever they have it.
+    const flight = (a, home, now, f) => {
       const air = 1 - HOP.land, k = clamp(f / air, 0, 1), along = mix(k, smootherStep(k), .5);
-      const b = { x: mix(home.x, live.x, smootherStep(clamp((k - .7) / .3, 0, 1))), y: mix(home.y, live.y, smootherStep(clamp((k - .7) / .3, 0, 1))) };
+      const near = 1 - hop.sure * (1 - smootherStep(clamp((k - .7) / .3, 0, 1)));
+      const live = { x: mix(home.x, now.x, near), y: mix(home.y, now.y, near), r: now.r };
       const land = f > air ? Math.sin(Math.PI * (f - air) / HOP.land) : 0, fly = Math.sin(Math.PI * k) * (1 - land);
       return {
-        x: mix(a.x, b.x, along), y: mix(a.y, b.y, k) - Math.sin(Math.PI * k) * HOP.height * vh, r: mix(a.r, live.r, smootherStep(k)),
+        x: mix(a.x, live.x, along), y: mix(a.y, live.y, k) - Math.sin(Math.PI * k) * HOP.height * vh, r: mix(a.r, live.r, smootherStep(k)),
         sx: (1 - .08 * fly) * (1 + .2 * land), sy: (1 + .16 * fly) * (1 - .24 * land), leap: smootherStep(k),
       };
     };
@@ -2694,19 +2840,16 @@ class DotStage {
         hop.launch ??= { x: from.x, y: seat(deep), r: from.r };
         const since = (t - HOP.crouch) * HOP.time, [hz, damping] = HOP.recoil;
         if (since < 1.6) setRope(deep * Math.exp(-damping * since) * Math.cos(TAU * hz * since));
-        const home = { x: about.card.x, y: about.card.y };
-        pose = flight(hop.launch, home, target, (t - HOP.crouch) / (1 - HOP.crouch));
+        pose = flight(hop.launch, about.card, target, (t - HOP.crouch) / (1 - HOP.crouch));
       }
       this.ropeAway = smootherStep(clamp((t - .3) / .4, 0, 1));
-      if (t >= 1) {
-        hop.phase = 'card';
-        // (Down on the card: the wheel is the reader's again, once a flick's tail has died away.)
-        if (hop.caught) { hop.caught = false; catchWheel(false); }
-      }
+      if (t >= 1) hop.phase = 'card';
     } else {
-      // Back: a crouch where it is, then over onto the rope (back under it before it lands).
-      const live = { x: from.x, y: seat(TIGHTROPE.weight), r: from.r };
-      const home = { x: from.x, y: seat(TIGHTROPE.weight, 1, 1, about.top - about.vh) };
+      // Back: a crouch where it is, then over onto the rope (back under it before it lands). With the reader gone on up
+      // past the rope meanwhile (`astray`), it makes for where it is on the way instead: over the book, or on it.
+      hop.astray = clamp((hop.astray ?? 0) + (this.ropeThere() ? -dt : dt) / .22, 0, 1);
+      const a = smootherStep(hop.astray), y = seat(TIGHTROPE.weight);
+      const live = { x: mix(from.x, own.x, a), y: mix(y, own.y, a), r: mix(from.r, own.r, a) }, home = { x: from.x, y: seat(TIGHTROPE.weight, 1, 1, about.top - vh) };
       if (t < HOP.crouch) {
         const k = smootherStep(t / HOP.crouch);
         pose = { ...hop.start, sx: 1 + .12 * k, sy: 1 - .22 * k, leap: 0 };
@@ -2714,6 +2857,7 @@ class DotStage {
       } else {
         pose = flight(hop.start, home, live, (t - HOP.crouch) / (1 - HOP.crouch));
         pose.leap = -pose.leap;
+        pose.stray = a * smootherStep(clamp((t - .5) / .5, 0, 1));
       }
       this.ropeAway = 1 - smootherStep(clamp(t / .5, 0, 1));
       // (Down on the rope: it has the coin's weight, for the tour to take up from, startRope.)
@@ -2741,8 +2885,9 @@ class DotStage {
     hand.held = false;
     // (Its own until the ring round it starts to fold away: `e` 1, the end of the card's stretch.)
     const settling = inHand && e < 1;
-    // Home to the portrait (a whole turn), off the card; on it, the face it was left for (or the nearest).
-    if (!settling) { hand.target = Math.round(hand.angle / TAU) * TAU; hand.rest = 0; }
+    // Home to the portrait, off the card (whole turns already made are no turns, and with his other side up it is the one
+    // before the portrait, never the one after: that is the five years'); on it, the face it was left for (or the nearest).
+    if (!settling) { hand.angle -= Math.ceil((hand.angle - Math.PI / 2) / TAU) * TAU; hand.target = 0; hand.rest = 0; }
     hand.target ??= Math.round(hand.angle / Math.PI) * Math.PI;
     // A tap that came while it was still turning over to him after landing: it goes over now that it is there.
     if (settling && hand.queued) { hand.queued = false; this.coinTap(); }
@@ -2767,6 +2912,112 @@ class DotStage {
       if (Math.abs(mod(target + Math.PI, TAU) - Math.PI) < 1e-6) hand.angle = hand.target = 0;
     }
     return hand.angle;
+  }
+
+  /**
+   * The coin rolling from the card to the five years, `p` (0 → 1) of the way (ROLL): where it is (screen px), its
+   * radius, how far it has turned as it rolls (rad), and how far it has tipped and leant into the wheel (0 → 1).
+   * Down into a dip and up into its place, speeding up into the dip and slowing out of it, a little past its place and
+   * rocking back; growing as it comes nearer; turning as it rolls, a whole number of turns by the time it is there, so
+   * it is upright in its place; a little tipped back as it rolls, then lying back into the wheel, wobbling as it
+   * settles. `nudge` px along its track (rocking where it stands).
+   */
+  rollPose(p, card, line, vh, nudge = 0) {
+    const curve = (a, b, c, t) => ({ x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * b.x + t * t * c.x, y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * b.y + t * t * c.y });
+    if (reducedMotion) {
+      const e = smootherStep(p);
+      return { x: mix(card.x, line.x, e), y: mix(card.y, line.y, e), r: mix(card.r, line.r, e), roll: 0, tipK: e, leanK: e };
+    }
+    const rocking = clamp((p - .5) / .5, 0, 1);
+    const along = smootherStep(clamp(p / .7, 0, 1)) + ROLL.past * Math.sin(TAU * rocking) * (1 - rocking) ** 2;
+    const dip = { x: mix(card.x, line.x, .5), y: Math.max(card.y, line.y) + vh * ROLL.dip };
+    let { x, y } = curve(card, dip, line, along);
+    x += nudge;
+    const r = mix(card.r, line.r, smootherStep(clamp(p / .7, 0, 1)));
+    const span = Math.max(Math.abs(line.x - card.x), card.r * 2);
+    const at = -(x - card.x) / span * TAU * ROLL.turns, end = -(line.x - card.x) / span * TAU * ROLL.turns;
+    const roll = at - (end - Math.round(end / TAU) * TAU) * smootherStep(p);
+    const lie = clamp((p - ROLL.lie) / (1 - ROLL.lie), 0, 1);
+    const rolling = ROLL.tilt * Math.sin(Math.PI * Math.min(1, p / ROLL.lie) / 2);
+    // (The tip only just swinging past, so it never goes over onto its edge; the lean more.)
+    const wobble = (u, swing, damp) => (u <= 0 ? 0 : u >= 1 ? 1 : 1 - Math.exp(-damp * u) * Math.cos(swing * u) * (1 - u ** 6));
+    return { x, y, r, roll, tipK: mix(rolling, 1, wobble(lie, ROLL.tipWobble, 7)), leanK: wobble(lie, ROLL.wobble, 4.5) };
+  }
+
+  /**
+   * The coin's echoes as it rolls to the five years (ECHO). `p` null: none. They live in a scene of their own
+   * (echoScene), drawn before the coin, back to front (render).
+   */
+  stepEchoes(p, card, line, vh) {
+    this.echoesOut = 0;
+    if (p === null || reducedMotion || !this.coin.visible) {
+      this.echoes?.forEach(echo => { echo.visible = false; });
+      return;
+    }
+    if (!this.echoes) {
+      this.echoScene = new THREE.Scene();
+      this.echoes = Array.from({ length: ECHO.count }, () => {
+        const echo = this.coin.clone(true);
+        echo.visible = false;
+        this.echoScene.add(echo);
+        return echo;
+      });
+    }
+    const [o0, o1, o2, o3] = ECHO.out;
+    const out = smootherStep(clamp((p - o0) / (o1 - o0), 0, 1)) * (1 - smootherStep(clamp((p - o2) / (o3 - o2), 0, 1)));
+    // Where they go: back along its track from where it is, one each time it has come `space` of its width further.
+    const head = this.aboutPose, offset = this.aboutScreenOffset;
+    const spots = [];
+    if (out > .01) {
+      let last = { x: head.x, y: head.y - offset };
+      for (let at = p - ECHO.step; at > 0 && spots.length < ECHO.count; at -= ECHO.step) {
+        const pose = this.rollPose(at, card, line, vh);
+        if (Math.hypot(pose.x - last.x, pose.y - last.y) >= ECHO.space * 2 * pose.r * out) {
+          spots.push(pose);
+          last = pose;
+        }
+      }
+    }
+    // (The copies' insides as the coin's own this frame: its flip, its faces' marks.)
+    const sources = [];
+    this.coin.traverse(node => sources.push(node));
+    this.echoes.forEach((echo, i) => {
+      const pose = spots[i];
+      if (!pose) { echo.visible = false; return; }
+      echo.visible = true;
+      let n = 0;
+      echo.traverse(node => {
+        const from = sources[n++];
+        if (!from || node === echo) return;
+        node.position.copy(from.position);
+        node.quaternion.copy(from.quaternion);
+        node.scale.copy(from.scale);
+        node.visible = from.visible;
+        if (from.material) node.material = from.material;
+      });
+      echo.position.set(pose.x, -(pose.y + offset), 0);
+      echo.scale.setScalar(pose.r * ECHO.shrink ** (i + 1));
+      // (Turned as the coin is now, so the stack keeps together, a pill of coins, when it goes edge-on.)
+      echo.quaternion.copy(this.coin.quaternion);
+    });
+    this.echoesOut = spots.length;
+  }
+
+  /**
+   * The coin's lean into the scroll as it rolls to the five years (ROLL): a spring pulled toward how fast the scroll
+   * goes (`on`), so it leans into it and, when the scroll stops, swings back upright past and back.
+   */
+  stepRollJig(dt, q, on) {
+    const jig = this.rollJig;
+    const speed = jig.q === null || dt <= 0 ? 0 : (q - jig.q) / dt;
+    jig.q = q;
+    const want = on ? clamp(speed * ROLL.lean, -ROLL.most, ROLL.most) : 0;
+    const [w, z] = ROLL.jig, steps = Math.max(1, Math.ceil(dt * 240)), h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      jig.v += (w * w * (want - jig.a) - 2 * z * w * jig.v) * h;
+      jig.a += jig.v * h;
+    }
+    if (!on && Math.abs(jig.a) < 1e-4 && Math.abs(jig.v) < 1e-4) jig.a = jig.v = 0;
   }
 
   /** components/about: the hand takes hold of the coin on the card (on the face it was on, or on its way to). */
@@ -2808,7 +3059,24 @@ class DotStage {
 
   /** components/about: how far below the foot of a coin of radius `r` on the card the ring of reviews reaches (px). */
   ringBelow(r) {
-    return this.ring && this.camera ? this.ring.below(r, this.camera) : 0;
+    if (!this.ring || !this.camera) return 0;
+    // (The screen's width as it is now: the page may measure on a resize before the stage has had it.)
+    this.ring.setView(window.innerWidth, viewHeight());
+    return this.ring.below(r, this.camera);
+  }
+
+  /** components/about: how far across the ring of reviews may reach either side of the coin's middle (px). */
+  setRingRoom(half) {
+    this.ringRoom = half;
+    if (this.ring) this.ring.room = half;
+  }
+
+  /** components/about: how far above the top of a coin of radius `r` on the card the ring of reviews reaches (px). */
+  ringAbove(r) {
+    if (!this.ring || !this.camera) return 0;
+    // (The screen's width as it is now: the page may measure on a resize before the stage has had it.)
+    this.ring.setView(window.innerWidth, viewHeight());
+    return this.ring.above(r, this.camera);
   }
 
   /** components/about: whether the ring of reviews round the coin is under the pointer (screen px), to take hold of. */
@@ -2875,28 +3143,6 @@ class DotStage {
     this.renderUntil = performance.now() + 200;
   }
 
-  /**
-   * Console (coinLog 'stage'): where the coin is in its journey, and the mark on
-   * each side as it turns. Only logged when one of them changes.
-   */
-  logCoin(flipTarget, sides) {
-    const phase = this.coinPhase();
-    const names = [0, 1].map(side => sides[side] ?? '-');
-    coinLog('stage', `${phase}|${names.join('|')}`,
-      `${phase} at k ${this.k.toFixed(3)}: side 0 shows ${names[0]}, side 1 shows ${names[1]} (turned ${(flipTarget / Math.PI).toFixed(3)} half-turns)`);
-  }
-
-  /** The coin's stage in its journey, by the scroll (k), for logCoin. */
-  coinPhase() {
-    const k = this.k;
-    if (k < CENTRE.reach) return 'flying from the i to the middle';
-    if (k < CENTRE.settle) return 'settling in the middle';
-    if (k < STICK[1]) return 'sticking to the book';
-    if (k < 2) return 'lying on the book';
-    if (k < ROW.lift[1]) return 'flicked off the book';
-    return this.balancing() ? 'on the rope' : 'in the row';
-  }
-
   tick(time, deltaMs) {
     if (!this.renderer || document.hidden || this.suspended) return;
     const dt = Math.min(deltaMs, 40) / 1000;
@@ -2925,6 +3171,8 @@ class DotStage {
     if (this.work && this.hero && this.ropebar) {
       const ropeProgress = (scroll - this.work.top) / (SCROLL.ROPE * vh);
       if (this.ropebar.update(ropeProgress)) need = true;
+      // The hat with it.
+      this.hero.props?.setHatAway(ropeProgress);
     }
 
     if (ready) {
@@ -3031,13 +3279,8 @@ class DotStage {
         const now = performance.now(), line = this.ropeLine();
         const elapsed = reducedMotion ? 0 : Math.min(.25, (now - tour.clock) / 1000);
         tour.clock = now;
-        const event = stepTour(tour, elapsed, want, { r: dot.r, span: line.x1 - line.x0, droop: this.walk.droop, weight: TIGHTROPE.weight });
-        if (COIN_LOG && event) {
-          coinLog('rope', `${event}|${now}`, event === 'land'
-            ? `lands on ${tour.lit} (tag ${tour.at + 1} of ${tour.tools.length}, project ${tour.project})${tour.done ? ': the tour is done' : ''}`
-            : event === 'toss' ? `tossed to ${tour.tools[tour.toss.to]}${tour.toss.high ? ', high: another project' : ''}`
-              : event === 'spin' ? `spun where it stands: ${tourShown(tour)} again` : `rolls along to ${tourShown(tour)} again`);
-        }
+        // (Wanted in the about: a toss it is in the middle of is over sooner, HOP hurry.)
+        stepTour(tour, elapsed * (this.hop.want ? HOP.hurry : 1), want, { r: dot.r, span: line.x1 - line.x0, droop: this.walk.droop, weight: TIGHTROPE.weight });
         // Its two sides, as the tour has them: the one it came onto the rope on, and the other.
         sides[tour.base] = tour.marks[0];
         sides[1 - tour.base] = tour.marks[1];
@@ -3047,7 +3290,6 @@ class DotStage {
       const shown = balancing ? this.tour.lit : null;
       if (shown !== this.toolShown) { this.toolShown = shown; this.onTool?.(shown); }
     }
-    if (COIN_LOG) this.logCoin(flipTarget, sides);
     // On the rope a side only takes a new mark while it is turned away. Off it (the book open, the coin on its way
     // to the rope), a mark changing on the side in view is printed on from the middle out, never swapped. (Not in the
     // about: there its faces are the about's, stepAbout.)
@@ -3103,12 +3345,13 @@ class DotStage {
     for (const face of this.faces) face.material.polygonOffsetFactor = factor;
     // In the about, the coin is its own (stepAbout), whatever the journey made of it above.
     if (this.stepAbout(dt, scroll)) need = true;
+    if (this.easeOver(dt, vh)) need = true;
     // After it, the process: the coin taken apart and put back together (stepProcess).
     if (this.stepProcess(dt, scroll)) need = true;
     // After the process's pinned screen, the coin becomes the ring threaded through the band of words (stepBand).
     if (this.stepBand(scroll)) need = true;
-    // In the contact, the coin is the letter's seal (stepContact), wherever its stand-in on the page is.
-    if (this.stepContact(dt)) need = true;
+    // Shut again, it is the contact's coin (stepContact), until it is tossed into the hat.
+    if (this.stepContact()) need = true;
 
     if (need) this.render();
   }
@@ -3116,6 +3359,8 @@ class DotStage {
 
 /** The one stage. Mounted by components/stage, fed by the hero and the journey. */
 export const stage = new DotStage();
+// (Development: the stage, for scripts that check what it draws.)
+if (import.meta.env.DEV) window.__stage = stage;
 
 // (In development: the stage is one live object the page's sections all hold, so an edit to it, or to anything it
 // draws with, reloads the page rather than swapping in a second stage the sections would talk to while the first

@@ -5,7 +5,7 @@
  * graphite by night — carrying one object in a lettered material, and a
  * muted wine accent shared by typography and the signature materials. Two schemes, one palette: every role below has a light value and a
  * dark value. The page does NOT follow the reader's system setting: it is
- * porcelain while it is day in Karachi and graphite while it is night there
+ * porcelain while it is day in Islamabad and graphite while it is night there
  * (`src/brand/scheme.js` sets `data-scheme` on <html>) — until the reader
  * pulls the cord over the right rail (components/cord), which overrules the
  * sun and is remembered.

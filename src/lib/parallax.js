@@ -15,6 +15,10 @@ export const parallax = { x: 0, y: 0 };
 /** How far a camera turns at the window's edge (rad): gentle, but there to be seen. */
 export const PARALLAX = { yaw: .1, pitch: .065 };
 
+/** The lens the page's 3D is seen through (its height, deg), and how far off it that puts the screen's own plane, for a screen `height` tall. */
+export const FOV = 30;
+export const lensDistance = height => height / 2 / Math.tan(FOV * Math.PI / 360);
+
 const target = { x: 0, y: 0 };
 const listeners = new Set();
 let frame = 0, last = 0;
@@ -68,4 +72,28 @@ export function aim(camera, pivot, distance, amount = 1) {
   // At once, not at the next draw: what is picked with the pointer (a ray from this camera) must be seen from where
   // the picture is drawn from, not from wherever the camera was last drawn.
   camera.updateMatrixWorld();
+}
+
+/**
+ * The same turn, for a camera with no perspective (the hero's, orthographic, already aimed at `pivot`): turned so, a flat
+ * word only narrows by a hair. Here the side of it that comes round toward the reader is drawn larger and the side that
+ * goes away smaller, as the page's lens would from `lens` away. With the pointer in the middle nothing at all is changed:
+ * it goes by how far the turn brings each place nearer, not by the depth of what is there.
+ */
+export function deepen(camera, pivot, lens) {
+  camera.updateProjectionMatrix();
+  const view = camera.matrixWorldInverse, p = camera.projectionMatrix.elements, w = camera.matrixWorld.elements;
+  // How much nearer a place on the word's own plane is, for each unit across and up it: the camera's way of facing.
+  const nearX = w[8] / lens, nearY = w[9] / lens;
+  // 1 less that, as a row over the camera's own coordinates (world = its matrix by them).
+  const row = [0, 4, 8].map(k => -(nearX * w[k] + nearY * w[k + 1]));
+  row.push(1 - (nearX * (w[12] - pivot.x) + nearY * (w[13] - pivot.y)));
+  // (About where the pivot is on the screen, which stays there.)
+  const v = view.elements, at = k => v[k] * pivot.x + v[k + 4] * pivot.y + v[k + 8] * pivot.z + v[k + 12];
+  const cx = p[0] * at(0) + p[12], cy = p[5] * at(1) + p[13];
+  for (let k = 0; k < 4; k++) {
+    const more = row[k] - (k === 3 ? 1 : 0);
+    p[k * 4] += cx * more; p[k * 4 + 1] += cy * more; p[k * 4 + 3] = row[k];
+  }
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 }

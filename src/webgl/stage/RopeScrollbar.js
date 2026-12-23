@@ -4,19 +4,22 @@ import { reducedMotion } from '../../brand/motion.js';
 import { scrollToY } from '../../lib/smoothScroll.js';
 import { viewHeight, pageHeight } from '../../lib/viewport.js';
 import { pixelRatio } from '../../lib/device.js';
-import { ropeTransition, DISSOLVE_FIELD, DISSOLVE_VERTEX, FIBER_VERTEX, FIBER_FRAGMENT } from './ropeDissolve.js';
+import { ropeTransition, DISSOLVE_VERTEX, ROPE_WEAR } from './ropeDissolve.js';
+import { WEAR_SOLID, WEAR_FINE } from '../wear.glsl.js';
+import { RING } from './ReviewRing.js';
 import { clamp } from '../../lib/math.js';
 import RopeKnots from './ropeKnots.js';
 
 /**
- * Two stationary instances of the same rope. A grainy WebGL erosion removes
- * the woven instance in place; matching fibers assemble the narrow rail.
- * Nothing travels across the screen. All noise and motion are scroll-derived,
- * so stopping freezes the effect and scrolling back restores every strand.
+ * Two stationary instances of the same rope. The one on the word is worn away
+ * where it is, and the narrow rail worn into being on the edge of the screen, as
+ * the ring of reviews round the coin comes and goes (webgl/wear.glsl). Nothing
+ * travels across the screen. It is all the scroll's, so stopping freezes it and
+ * scrolling back restores every strand.
  *
  * In the work, once a project is open (stage.tightrope, 0 → 1 with the
- * scroll), the same again: the rail erodes away where it is, on the edge of
- * the screen, and its fibers gather into a third instance lying straight across
+ * scroll), the same again: the rail is worn away where it is, on the edge of
+ * the screen, and a third instance worn in, lying straight across
  * the rope's lane (`.work__rope`, stage.work.rope), for the coin to walk; it
  * sags there, and under the coin's weight where the coin stands (placeLine).
  * Once it has gathered there, each end ties itself off round its post (ropeKnots).
@@ -24,7 +27,8 @@ import RopeKnots from './ropeKnots.js';
 const EDGE = 9;
 const DIAMETER = 4;
 const THUMB_MIN = .16;
-const FIBERS = 2400;
+/** A rope longer than this (px: two panes of the ring) goes one stretch after another, each starting so much later. */
+const LONG = RING.pane * 2, STAGGER = .72;
 const smooth = t => t * t * (3 - 2 * t);
 // On the full screen's height (lib/viewport), so it never jumps as a phone's address bar comes and goes.
 const railBounds = () => {
@@ -33,16 +37,9 @@ const railBounds = () => {
   return { top: (H - span) / 2, span };
 };
 
-const ERASE = /* glsl */ `
-  float field = erosionField(vAlong, vNoiseCoord);
-  float distanceToEdge = field - mix(-.12, 1.12, uDissolve);
-  if (distanceToEdge < 0.0) discard;
-`;
-
 const FRAGMENT = ROPE_FRAGMENT
-  .replace('uniform float uReveal,', 'uniform float uDissolve, uThumb0, uThumb1, uThumbOn;\nuniform vec3 uBand, uBandShade, uInk;\nvarying vec3 vNoiseCoord;\nuniform float uReveal,')
-  .replace('void main() {', `${DISSOLVE_FIELD}\nvoid main() {`)
-  .replace('  if (vAlong > uReveal) discard;', `  if (vAlong > uReveal) discard;\n${ERASE}`)
+  .replace('uniform float uReveal,', 'uniform float uThumb0, uThumb1, uThumbOn;\nuniform vec3 uBand, uBandShade, uInk;\nuniform float uReveal,')
+  .replace('void main() {', `${WEAR_SOLID}\n${ROPE_WEAR}\nvoid main() {`)
   .replace('  gl_FragColor = vec4(color, 1.0);', /* glsl */ `
   float edge = .008;
   float band = smoothstep(uThumb0 - edge, uThumb0, vAlong)
@@ -53,23 +50,17 @@ const FRAGMENT = ROPE_FRAGMENT
     twine = mix(twine, uInk, (1.0 - smoothstep(0.0, .16, turns)) * .65);
     color = mix(color, twine, band);
   }
-  // Fine light contours trace the torn edge, like the supplied dissolve reference.
-  float rim = (1.0 - smoothstep(0.0, .09, distanceToEdge))
-    * smoothstep(0.0, .06, uDissolve) * (1.0 - smoothstep(.94, 1.0, uDissolve));
-  float contour = .5 + .5 * sin(distanceToEdge * 180.0);
-  color = mix(color, uHigh, rim * (.5 + .5 * contour));
-  gl_FragColor = vec4(color, 1.0);`);
+  gl_FragColor = wornRope(color, vAlong);`);
 
 const OUTLINE_FRAGMENT = /* glsl */ `
 uniform vec3 uInk;
-uniform float uReveal, uDissolve;
+uniform float uReveal;
 varying float vAlong;
-varying vec3 vNoiseCoord;
-${DISSOLVE_FIELD}
+${WEAR_SOLID}
+${ROPE_WEAR}
 void main() {
   if (vAlong > uReveal) discard;
-  ${ERASE}
-  gl_FragColor = vec4(uInk, 1.0);
+  gl_FragColor = wornRope(uInk, vAlong);
   #include <colorspace_fragment>
 }
 `;
@@ -81,29 +72,9 @@ export default class RopeScrollbar {
     this.group.visible = false;
     stage.uiScene.add(this.group);
     this.thumb = { u0: 0, u1: 1 };
+    /** The edge it is worn away at: the page's accent, as the ring of reviews'. */
+    this.burn = { value: new THREE.Color() };
     this.buildDom();
-  }
-
-  /** Sample existing surface vertices once; the GPU animates these loose fibers. */
-  makeFibers(geometry) {
-    const position = geometry.getAttribute('position');
-    const along = geometry.getAttribute('aAlong');
-    const roll = geometry.getAttribute('aRoll');
-    const points = [], lengths = [], rolls = [], seeds = [];
-    for (let i = 0; i < FIBERS; i++) {
-      const seed = (i * .61803398875) % 1;
-      const index = Math.min(position.count - 1, Math.floor(seed * position.count));
-      points.push(position.getX(index), position.getY(index), position.getZ(index));
-      lengths.push(along.getX(index));
-      rolls.push(roll.getX(index), roll.getY(index));
-      seeds.push((i * .75487766625) % 1);
-    }
-    const fibers = new THREE.BufferGeometry();
-    fibers.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-    fibers.setAttribute('aAlong', new THREE.Float32BufferAttribute(lengths, 1));
-    fibers.setAttribute('aRoll', new THREE.Float32BufferAttribute(rolls, 2));
-    fibers.setAttribute('aSeed', new THREE.Float32BufferAttribute(seeds, 1));
-    return fibers;
   }
 
   adopt(props) {
@@ -113,18 +84,18 @@ export default class RopeScrollbar {
     this.props = props;
     const [body, hull] = props.rope.children;
     const shared = body.material.uniforms;
-    this.fiberGeometry = this.makeFibers(body.geometry);
     const make = rail => {
       const common = {
         uRail: { value: rail ? 1 : 0 }, uSpan: { value: 200 },
         uScale: { value: 1 }, uDissolve: { value: rail ? 1 : 0 },
-        uMotion: { value: 0 }, uDpr: { value: 1 },
+        uPx: { value: 1 }, uStagger: { value: 0 }, uBurn: this.burn,
         uLoad: { value: 0 }, uLoadS: { value: .5 }, uDroop: { value: 0 },
         uDip: shared.uDip, uDipS: shared.uDipS, uDipW: shared.uDipW,
+        uBreeze: shared.uBreeze, uSway: shared.uSway, uTails: shared.uTails,
         uReveal: shared.uReveal, uR: shared.uR,
       };
       const material = new THREE.ShaderMaterial({
-        vertexShader: DISSOLVE_VERTEX, fragmentShader: FRAGMENT, side: THREE.DoubleSide,
+        vertexShader: DISSOLVE_VERTEX, fragmentShader: FRAGMENT, side: THREE.DoubleSide, transparent: true, forceSinglePass: true,
         uniforms: {
           ...shared, ...common, uOutline: { value: 0 },
           uThumb0: { value: 0 }, uThumb1: { value: 0 }, uThumbOn: { value: 0 },
@@ -133,20 +104,14 @@ export default class RopeScrollbar {
         },
       });
       const outline = new THREE.ShaderMaterial({
-        vertexShader: DISSOLVE_VERTEX, fragmentShader: OUTLINE_FRAGMENT, side: THREE.BackSide,
+        vertexShader: DISSOLVE_VERTEX, fragmentShader: OUTLINE_FRAGMENT, side: THREE.BackSide, transparent: true,
         uniforms: { ...common, uOutline: { value: ROPE_OUTLINE }, uInk: { value: new THREE.Color(INK) } },
       });
-      const dust = new THREE.ShaderMaterial({
-        vertexShader: FIBER_VERTEX, fragmentShader: FIBER_FRAGMENT,
-        transparent: true, depthWrite: false,
-        uniforms: { ...common, uMotion: { value: 1 }, uLight: shared.uHigh, uInk: { value: new THREE.Color(INK) } },
-      });
-      const particles = new THREE.Points(this.fiberGeometry, dust);
       const group = new THREE.Group();
-      group.add(new THREE.Mesh(body.geometry, material), new THREE.Mesh(hull.geometry, outline), particles);
+      group.add(new THREE.Mesh(body.geometry, material), new THREE.Mesh(hull.geometry, outline));
       group.traverse(object => { object.frustumCulled = false; });
       group.visible = false;
-      return { group, material, outline, dust, particles };
+      return { group, material, outline, common };
     };
     this.inHero = make(false);
     props.group.add(this.inHero.group);
@@ -170,10 +135,8 @@ export default class RopeScrollbar {
     for (const part of [this.inHero, this.onStage, this.onRope]) {
       if (!part) continue;
       part.group.parent?.remove(part.group);
-      part.material.dispose(); part.outline.dispose(); part.dust.dispose();
+      part.material.dispose(); part.outline.dispose();
     }
-    this.fiberGeometry?.dispose();
-    this.fiberGeometry = null;
     this.knots?.dispose();
     this.knots = null;
     this.inHero = this.onStage = this.onRope = this.source = null;
@@ -188,14 +151,15 @@ export default class RopeScrollbar {
     if (!this.source || !props.revealStarted) { this.setDom(false); return false; }
     const p = clamp(progress, 0, 1);
     this.lastP = p;
-    const { erase, reveal, fibers } = ropeTransition(p, reducedMotion);
+    const { erase, reveal } = ropeTransition(p, reducedMotion);
     const W = window.innerWidth, H = viewHeight();
     const max = Math.max(1, pageHeight() - H);
     const size = clamp(H / pageHeight(), THUMB_MIN, .45);
     const u0 = clamp(window.scrollY / max, 0, 1) * (1 - size);
     const view = hero.word.scale.x * hero.camera.zoom;
     const dpr = pixelRatio();
-    const layoutKey = `${W}|${H}|${view}|${dpr}`;
+    const accent = this.stage.palette.accent;
+    const layoutKey = `${W}|${H}|${view}|${dpr}|${accent}`;
     // In the work: how far it has gone into the copy as the tightrope, and where that is.
     const tight = this.stage.tightrope ?? 0, line = this.stage.ropeLine();
     const key = `${p}|${u0}|${size}|${layoutKey}|${tight}|${line ? 1 : 0}`;
@@ -207,17 +171,16 @@ export default class RopeScrollbar {
       // Pixel-space rail is independent of the hero camera's rotation/zoom.
       this.rail = { x: W - EDGE, y: top, span };
       const scale = DIAMETER / (2 * (props.ropeRadius + ROPE_OUTLINE));
-      this.inHero.material.uniforms.uMotion.value = reducedMotion ? 0 : .7 / view;
-      this.inHero.dust.uniforms.uMotion.value = 1.6 / view;
+      this.burn.value.set(accent);
+      this.inHero.common.uPx.value = view * WEAR_FINE;
+      this.inHero.common.uStagger.value = STAGGER;
       for (const part of [this.onStage, this.onRope]) {
         part.material.uniforms.uScale.value = scale;
         part.outline.uniforms.uOutline.value = ROPE_OUTLINE * scale;
-        part.material.uniforms.uMotion.value = reducedMotion ? 0 : .22;
       }
       this.knots.setScale(scale, ROPE_OUTLINE * scale);
-      for (const part of [this.inHero, this.onStage, this.onRope]) part.dust.uniforms.uDpr.value = dpr;
     }
-    // Into the copy: the rail erodes on the edge as the hero's rope did, and the tightrope gathers across the lane.
+    // Into the copy: the rail is worn away on the edge as the hero's rope was, and the tightrope worn in across the lane.
     const across = ropeTransition(line ? tight : 0, reducedMotion);
     const original = p === 0;
     const dissolving = p > 0 && erase < 1;
@@ -241,9 +204,6 @@ export default class RopeScrollbar {
       // Gone from the edge either way: not yet come from the hero, or gone on into the copy.
       this.onStage.material.uniforms.uDissolve.value = Math.max(1 - reveal, across.erase);
       this.onRope.material.uniforms.uDissolve.value = 1 - across.reveal;
-      this.inHero.particles.visible = fibers && erase > 0 && erase < 1;
-      this.onStage.particles.visible = fibers && ((reveal > 0 && reveal < 1) || (across.erase > 0 && across.erase < 1));
-      this.onRope.particles.visible = across.fibers && across.reveal > 0 && across.reveal < 1;
       const band = this.onStage.material.uniforms;
       band.uThumb0.value = u0;
       band.uThumb1.value = u0 + size;
@@ -275,6 +235,7 @@ export default class RopeScrollbar {
     this.onRope.group.position.set(values[0], values[1], 0);
     this.knots?.place(values[0], values[0] + values[2], values[1]);
     u.uSpan.value = values[2];
+    u.uStagger.value = values[2] > LONG ? STAGGER : 0;
     u.uLoad.value = walk.dip;
     u.uLoadS.value = walk.c;
     u.uDroop.value = walk.droop;

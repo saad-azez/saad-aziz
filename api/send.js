@@ -1,7 +1,8 @@
 /**
- * POST /api/send: what the contact's form says, `{ name, email, kind, budget, idea, booked }`, emailed to Saad through
+ * POST /api/send: what the contact's form says, `{ name, email, kind, budget, idea, booked, trap }`, emailed to Saad through
  * Resend with the reader's address to reply to. `booked`: they have just booked a call too, in Calendly itself, which
- * sends its own email about it.
+ * sends its own email about it. `trap`: a field no person sees. Filled in, it is most likely a script's doing, but a
+ * browser filling the form in by itself can do it too: so it is still sent, and says so, and nothing is ever lost unheard.
  */
 import { CONTACT, PERSON } from '../src/content/site.js';
 
@@ -19,6 +20,7 @@ function read(body) {
   const letter = {
     name: line(body.name, 80), email: line(body.email, 160), kind: line(body.kind, 80),
     budget: line(body.budget, 40), idea: text(body.idea, 3000), booked: body.booked === true,
+    doubtful: Boolean(text(body.trap, 200)),
   };
   if (!letter.name || !EMAIL.test(letter.email) || !CONTACT.kinds.some(kind => kind.label === letter.kind && kind.budgets.includes(letter.budget))) throw new Problem('invalid', 400);
   return letter;
@@ -37,8 +39,8 @@ async function email(letter) {
       from: process.env.CONTACT_FROM || 'Portfolio <onboarding@resend.dev>',
       to: [process.env.CONTACT_TO || PERSON.email],
       reply_to: letter.email,
-      subject: `${letter.name}: ${letter.kind}${letter.booked ? ', call booked' : ''}`,
-      text: `${letter.name} <${letter.email}>\n${letter.booked ? 'They have booked a call: the time is in Calendly’s own email.\n' : ''}\n${briefOf(letter)}\n`,
+      subject: `${letter.doubtful ? '[Maybe spam] ' : ''}${letter.name}: ${letter.kind}${letter.booked ? ', call booked' : ''}`,
+      text: `${letter.name} <${letter.email}>\n${letter.booked ? 'They have booked a call: the time is in Calendly’s own email.\n' : ''}\n${briefOf(letter)}\n${letter.doubtful ? '\n(A hidden field no person sees was filled in: a script, or a browser’s autofill.)\n' : ''}`,
     }),
     signal: AbortSignal.timeout(9000),
   });
@@ -61,8 +63,6 @@ export async function POST(request) {
     if (origin && new URL(origin).host !== request.headers.get('host')) throw new Problem('invalid', 403, 'Another site');
     if (tooMany(request)) throw new Problem('slow-down', 429);
     const body = await request.json().catch(() => { throw new Problem('invalid', 400); });
-    // (A field no person sees: filled in, it is a script. It is told it went, and nothing is sent.)
-    if (body.website) return Response.json({ ok: true });
     const letter = read(body);
     await email(letter);
     return Response.json({ ok: true, booked: letter.booked, briefed: true });

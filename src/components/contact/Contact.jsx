@@ -200,7 +200,7 @@ export default function Contact() {
     try {
       const response = await fetch('/api/send', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(30000),
-        body: JSON.stringify({ ...values, booked: booked.current, website: trap.current?.value ?? '' }),
+        body: JSON.stringify({ ...values, booked: booked.current, trap: trap.current?.value ?? '' }),
       });
       answer = await response.json();
     } catch { answer = { error: 'failed' }; }
@@ -325,7 +325,9 @@ export default function Contact() {
                 {step > 0 && <button type="button" className="contact__back" onClick={() => go(step - 1)}><span aria-hidden="true">←</span> Back</button>}
                 <RingButton as="button" type="submit" className="contact__send">{busy ? 'Sending' : onward}<span aria-hidden="true">{step === LAST ? '↗' : '→'}</span></RingButton>
               </footer>
-              <input className="contact__trap" ref={trap} type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" />
+              {/* (Named as nothing a browser or a password manager knows to fill in: api/send.) */}
+              <input className="contact__trap" ref={trap} type="text" name="hat-lining" tabIndex={-1} autoComplete="off" aria-hidden="true"
+                data-1p-ignore="" data-lpignore="true" data-bwignore="" data-form-type="other" />
             </form>
           )}
 

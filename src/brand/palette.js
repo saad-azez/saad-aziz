@@ -18,6 +18,8 @@ const ROLES = {
   groundEdge: '--ground-edge',
   ink: '--ink',
   accent: '--accent',
+  glow: '--glow',
+  glowSpill: '--glow-spill',
   figure: '--figure',
   figureShade: '--figure-shade',
   figureSky: '--figure-sky',

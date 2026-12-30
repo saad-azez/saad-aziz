@@ -28,6 +28,8 @@
   --head: calc(clamp(24px, 4vh, 48px) + 74px);
   position: relative;
   z-index: 1;
+  /* (On a touch screen it lies over the work for a screen before it is seen: About.jsx ARRIVING. Its layers take the pointer.) */
+  pointer-events: none;
 }
 
 .about__pin {
@@ -241,6 +243,7 @@
   letter-spacing: -.03em;
   writing-mode: vertical-rl;
 }
+.about__poster { display: contents; }
 .about__big { grid-column: 4; font-weight: 200; letter-spacing: -.01em; text-transform: uppercase; white-space: nowrap; }
 /* (Each row its own mask, for it to come in along its line out of.) */
 .about__big-row { width: max-content; overflow: hidden; margin: -.08em -.06em; padding: .08em .06em; }
@@ -270,7 +273,6 @@
   font-size: clamp(15px, 1.05vw, 19px);
   font-weight: 500;
 }
-.about__count { color: var(--ink-2); font-weight: 600; letter-spacing: .14em; font-variant-numeric: tabular-nums; }
 
 /* ----- narrow and upright screens ---------------------------------------- */
 
@@ -282,22 +284,30 @@
   .about__coin { margin-bottom: var(--ring-room, clamp(70px, 12svh, 120px)); }
   .about__side { margin-top: 30px; }
 
-  /* The five years on a narrow screen: the wheel over the words, as on the poster itself. */
-  .about__wheel { --wheel: min(84vw, calc((100svh - var(--head)) * .42)); }
-  .about__spot--line { left: calc(44% - var(--wheel) / 2); top: calc(28% - var(--wheel) / 2); }
-  /* (The title at the coin's lean; the small words level under it, across the screen, for there to be room to read them.
-     They are turned back level about the title's own middle, and laid from --under below it.) */
-  .about__type { --big: clamp(26px, 8vw, 60px); --read: clamp(15px, 3.9vw, 22px); --under: calc(var(--big) * 3.15); grid-template-columns: auto auto auto; left: 56%; top: calc(100% - var(--under) - var(--read) * 13.6); }
-  .about__small { position: absolute; left: 50%; top: 50%; width: calc(100vw - 2 * var(--frame-inset)); min-height: 0; grid-template-rows: none; row-gap: .4em; text-align: left;
-    transform-origin: 0 0; transform: rotate(calc(-1 * var(--lean))) translate(calc(-50% - (100vw - 2 * var(--frame-inset)) * .06), var(--under)); }
-  .about__arrows { grid-column: 1; }
-  .about__year { grid-column: 2; }
-  .about__big { grid-column: 3; }
-  .about__foot { font-size: 14px; }
-  @media (max-height: 740px) {
-    .about__wheel { --wheel: min(84vw, calc((100svh - var(--head)) * .36)); }
-    .about__spot--line { top: calc(22% - var(--wheel) / 2); }
-    .about__type { --big: 26px; }
+  /* The five years on a narrow screen: the poster's big type, the year and the title, at the coin's lean beside it as on
+     a wide one; and what is there to be read level under it, from the left margin, in the order it is asked: where, as
+     what, when, and then what he did there. Every row starts at the same height at every stop. */
+  .about__wheel { /* (What the words under them leave of the height, for the coin and the title to share.) */
+    --room: calc(100svh - var(--head) - 240px); --wheel: min(74vw, calc(var(--room) * .7)); }
+  .about__spot--line { left: calc(40% - var(--wheel) / 2); top: calc(var(--wheel) * -.07 + 10px); }
+  .about__type { --big: min(10vw, calc(var(--room) * .11)); inset: 0; display: flex; flex-direction: column; justify-content: flex-end; transform: none; }
+  /* (Its margins: the room its corners take, leaning, past its own box.) */
+  .about__poster { display: grid; grid-template-columns: auto auto; grid-template-rows: repeat(3, calc(var(--big) * .98)); column-gap: calc(var(--big) * .16);
+    align-self: flex-end; margin: calc(var(--big) * 1.7) calc(var(--big) * .25) calc(var(--big) * 1.7 + 4px) 0; transform: rotate(var(--lean)); }
+  .about__year { grid-column: 1; }
+  .about__big { grid-column: 2; }
+  .about__arrows, .about__dot, .about__when, .about__foot { display: none; }
+  .about__small { order: 1; align-self: stretch; min-height: 0; grid-template-rows: none; row-gap: 0; font-size: clamp(15px, 2vw, 19px); font-weight: 400; text-align: left; }
+  .about__small-item { max-width: 38em; line-height: 1.5; }
+  .about__small-row:nth-child(1) { font-weight: 500; }
+  .about__small-row:nth-child(1) b { display: block; margin-bottom: .12em; font: 400 clamp(28px, 7.6vw, 48px)/1.05 var(--font-display); letter-spacing: 0; text-transform: none; }
+  .about__small-row:nth-child(2) { order: 1; margin-top: .7em; }
+  .about__small-row:nth-child(3) .about__small-item { color: var(--ink-2); font-size: .9em; }
+  .about__small-row:nth-child(3) b { color: inherit; font-weight: inherit; letter-spacing: 0; text-transform: none; }
+  /* (A tablet held upright: the title bigger, and the coin clear of the clock.) */
+  @media (min-width: 601px) {
+    .about__type { --big: min(10vw, calc(var(--room) * .1)); }
+    .about__spot--line { top: calc(var(--wheel) * -.07 + 34px); }
   }
   .about__side-text { font-size: 13px; }
   .about__lede { font-size: 13px; }
@@ -311,7 +321,7 @@
    it and becoming a ring (the stage draws it over .about-more__spot: DotStage stepBand); then the band of words,
    drawn out through the ring to the rails (components/about sets how far: its clip, its rows). */
 .about-more { --ring: min(60svh, 44vw, 560px); position: relative; z-index: 1; }
-.about-more__pin { position: sticky; top: 0; display: grid; align-items: center; height: 100vh; overflow: hidden; }
+.about-more__pin { position: sticky; top: 0; display: grid; align-items: center; height: 100vh; overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 /* The band: the accent, from rail to rail and not past them, rows of code-set type in the ground's colour across it. */
 .about-more__band {
   min-width: 0;
@@ -329,6 +339,11 @@
 .about-more__track { display: inline-block; will-change: transform; }
 /* The ring's place: its middle the band's, as big as --ring. (Placed by its margins: the stage reads the layout.) */
 .about-more__spot { position: absolute; left: calc(50% - var(--ring) / 2); top: calc(50% - var(--ring) / 2); width: var(--ring); aspect-ratio: 1; pointer-events: none; }
+/* The ring's hold: a little more than its place, so it is the hand's as soon as it is near (RingHold). */
+.about-more__hold { position: absolute; left: 50%; top: 50%; z-index: 2; width: min(calc(var(--ring) * 1.16), 100%); height: calc(var(--ring) * 1.16); border-radius: 50%;
+  translate: -50% -50%; cursor: grab; touch-action: pan-y; }
+.about-more__hold[data-on="false"] { pointer-events: none; }
+.about-more__hold[data-held] { cursor: grabbing; }
 .about-more__hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 600px), (max-aspect-ratio: 4/5) {
   .about-more { --ring: min(76vw, 46svh); }
@@ -341,4 +356,9 @@
   .about__title .w, .about__lede { letter-spacing: inherit; }
   .about__eyebrow, .about__title .w, .about__lede,
   .about[data-pop="on"] .about__eyebrow, .about[data-pop="on"] .about__title .w, .about[data-pop="on"] .about__lede { transition: opacity .2s ease; transition-delay: 0s; }
+}
+
+/* On a phone, no blur on what moves: each word blurred is a picture of its own, drawn again every frame of the scroll. */
+@media (pointer: coarse), (max-width: 600px) {
+  .about__words .w, .about__eyebrow, .about__title .w, .about__lede { filter: none; }
 }

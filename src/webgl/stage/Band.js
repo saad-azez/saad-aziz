@@ -1,6 +1,8 @@
+import { TEXTURE_CANVAS } from '../../lib/device.js';
 import * as THREE from 'three';
 import { SURFACE_LIGHTING } from '../hero/lighting.glsl.js';
 import { isDark } from '../coinMarks.js';
+import { afterLoader } from '../gpuWork.js';
 
 /**
  * The coin as a ring: a wristband, engraved, threaded through the band of words under the process (components/about,
@@ -19,8 +21,9 @@ import { isDark } from '../coinMarks.js';
  *   flat   the coin punched out: a flat ring as thick as it was
  *   ring   a band from `inner` out to `outer`, `half` wide either side, its corners rounded `corner`
  *
- * At radius 1 (the stage scales it to the coin's radius). The engraving is on the outside of the band, all the way
- * round: lines of monospaced type (`lines`), drawn into a strip as long as the band is round.
+ * At radius 1 (the stage scales it to the coin's radius). Its writing (`lines`, drawn into a strip as long as the
+ * band is round) is cut into the metal, outside and in, quiet; and glows where the metal is hot: under the reader's hand,
+ * and for a little while after it has gone by (`light`).
  */
 const CORE = .5;
 const COIN = { inner: CORE, outer: 1, half: .1257, corner: .026, cut: .001 };
@@ -34,6 +37,20 @@ const CORE_IN = { inner: 0, outer: CORE + .003, half: .1252, corner: .001 };
 const CORE_OUT = { inner: 0, outer: CORE - .02, half: .1, corner: .035 };
 /** Points round the axis, and along each straight side and each corner of the outline. */
 const ROUND = 220, SIDE = 6, CORNER = 6;
+/**
+ * The metal's heat, round the band (`light`): how wide the hand warms it (rad, a mouse's and a finger's, which hides what
+ * is under it), how quickly (/s), and how it cools: a part of what is left (/s), and a little evenly (/s), so it does come
+ * to nothing. `stay`: how long after a touch the place goes on warming (s), so a tap is enough. `reach`: how far past the
+ * band's edges still counts as on it (px). `parts` round it.
+ */
+const HEAT = { wide: { mouse: .24, finger: .36 }, up: 5.5, down: .55, even: .1, stay: .35, reach: { mouse: 4, finger: 18 }, parts: 512 };
+/**
+ * Turned by hand: how far for a px across, held beside it (rad), how quickly a turn it is let go with dies away (/s), the fastest it
+ * may be let go (rad/s); and the heat of it: spun this fast (rad/s) the whole of it glows `glow` hot.
+ */
+const TURN = { perPx: .0135, friction: 1.35, fastest: 11, hot: 6.5, glow: .85 };
+/** The writing: the brand's face for it, about how big (px of the strip); cold, how dark its cut is and how bright its lip (0 → 1). */
+const WRITING = { face: '--font-editorial', weight: 400, size: 128, deep: .9, lip: .8 };
 /** The engraving's strip (px): as long as the band is round for its width (2π · 1.04 : 0.42). */
 const STRIP = { w: 4096, h: 264 };
 
@@ -85,10 +102,10 @@ function geometry(from = COIN, through = FLAT, to = RING) {
       flatNormals.push(f.na * c, f.na * s, f.nz);
       ringPositions.push(q.a * c, q.a * s, q.z);
       ringNormals.push(q.na * c, q.na * s, q.nz);
-      // The engraving's place: round the band, and up the outside of it (0 at its foot, 1 at its top); and whether
-      // this is the outside at all (its corners too, there only the strip's empty margins are read).
-      const outside = q.kind === 'outside' || (q.kind === 'corner' && q.a > (RING.inner + RING.outer) / 2);
-      text.push(j / ROUND, Math.min(1, Math.max(0, (q.z + RING.half) / (RING.half * 2))), outside ? 1 : 0);
+      // The writing's place: round the band, and up it (0 at its foot, 1 at its top); and whether this is the outside (1)
+      // or the inside (-1; their corners too, there only the strip's empty margins are read), or neither.
+      const written = q.kind === 'top' || q.kind === 'foot' ? 0 : q.a > (RING.inner + RING.outer) / 2 ? 1 : -1;
+      text.push(j / ROUND, Math.min(1, Math.max(0, (q.z + RING.half) / (RING.half * 2))), written);
     }
   }
   for (let j = 0; j < ROUND; j++) {
@@ -131,9 +148,12 @@ void main() {
 `;
 
 const FRAGMENT = /* glsl */ `
-uniform vec3 uColor, uShade, uHighlight, uInk, uGold, uHot, uGround;
+uniform vec3 uColor, uShade, uHighlight, uInk, uHot, uGround;
 uniform float uRoughness, uEngrave, uHole, uCut, uHeat, uLine;
 uniform sampler2D uText;
+/** How hot the metal is, round the band. */
+uniform sampler2D uHeatRound;
+uniform vec3 uFlame, uEmber, uHeart;
 /**
  * The band of words on the page as it is just now (css px: its top and foot down the screen, its left and right
  * across), and the screen's height and pixel ratio.
@@ -148,12 +168,24 @@ void main() {
   // (Where the blade has still to go, the cut's edges lie flush in the face: nothing shows of it.)
   float flush = step(past, 0.0) * step(uHole, .0001) * step(seam, .012);
   vec3 color = shadeSurface(vView, normalize(mix(vNormal, vFlush, flush)));
-  // The engraving, written round the outside of the band (uEngrave 0 → 1, from the front round), as if it were being
-  // cut: what is just cut glows the monogram's gold, cooling to the ink behind the cut.
-  float written = uEngrave * 1.08 - vText.x, cut = smoothstep(0.0, .012, written);
-  float ink = texture2D(uText, vText.xy).a * step(.5, vText.z) * cut;
-  vec3 engraved = mix(uInk, uGold, exp(-max(written, 0.0) * 14.0) * (1.0 - smoothstep(.85, 1.0, uEngrave)));
-  color = mix(color, engraved, ink * .94);
+  // The writing, cut into the metal. As the ring is made it is written once round, glowing, and cools behind (uEngrave
+  // 0 → 1, from the front round); after that it glows where the metal is hot (uHeatRound).
+  // (Read over the whole band and then left out where there is none, never inside an if: at the edge of one, how finely
+  // to read it comes out wrong, and shows as a dotted line. On the inside the other way about, so it reads there too.)
+  vec2 at = vec2(vText.x * sign(vText.z), vText.y);
+  float stroke = texture2D(uText, at).a, light = texture2D(uText, at, 1.8).a * .5 + texture2D(uText, at, 3.2).a * .6;
+  float behind = uEngrave * 1.35 - vText.x, making = smoothstep(0.0, .035, behind) * exp(-behind * 9.0) * (1.0 - smoothstep(.96, 1.0, uEngrave)) * step(.0001, uEngrave);
+  float there = step(.5, abs(vText.z)) * (1.0 - smoothstep(.4, .44, abs(vText.y - .5)));
+  float hot = max(texture2D(uHeatRound, vec2(vText.x, .5)).r, making) * there;
+  // Cold: a cut, in shade, the light catching the lip of it on the far side from where it falls.
+  float cut = there * smoothstep(0.0, .035, behind) * step(.0001, uEngrave), lip = clamp(texture2D(uText, at + vec2(-.0005, .012)).a - stroke, 0.0, 1.0);
+  color = mix(color, uShade, stroke * cut * ${WRITING.deep.toFixed(2)});
+  color = mix(color, uHighlight, lip * cut * ${WRITING.lip.toFixed(2)});
+  // Faint first, in the deeper colour; then the glow's own; at its hottest, white. Its light on the metal close round it,
+  // no wider than a letter.
+  vec3 shade = mix(mix(uEmber, uFlame, smoothstep(.12, .5, hot)), uHeart, smoothstep(.55, .95, hot));
+  color = mix(color, uEmber, clamp(light * hot * hot * 1.1, 0.0, .8));
+  color = mix(color, shade, clamp(stroke * smoothstep(0.0, .4, hot) * 1.25, 0.0, 1.0));
   // The cut (uCut 0 → 1), once round from the top, by the blade that cut the puzzle (PuzzleBoard): a spark where it is,
   // in the accent, white at its heart; behind it the line it has cut, lit, and cooling once it is done (uHeat).
   float line = 1.0 - smoothstep(.007, .016, seam), glow = exp(-seam * seam / .0022);
@@ -182,14 +214,21 @@ export class Band {
     this.texture.colorSpace = THREE.SRGBColorSpace;
     this.texture.wrapS = THREE.RepeatWrapping;
     this.texture.anisotropy = 8;
+    this.heat = new Float32Array(HEAT.parts);
+    this.heatMap = new THREE.DataTexture(new Uint8Array(HEAT.parts), HEAT.parts, 1, THREE.RedFormat);
+    this.heatMap.wrapS = THREE.RepeatWrapping;
+    this.heatMap.minFilter = this.heatMap.magFilter = THREE.LinearFilter;
+    this.heatMap.unpackAlignment = 1;
+    this.heatMap.needsUpdate = true;
     const material = () => new THREE.ShaderMaterial({
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
       uniforms: {
         uColor: { value: new THREE.Color() }, uShade: { value: new THREE.Color() }, uHighlight: { value: new THREE.Color() },
-        uInk: { value: new THREE.Color() }, uGold: { value: new THREE.Color('#d9b06a') }, uRoughness: { value: .46 },
+        uInk: { value: new THREE.Color() }, uRoughness: { value: .46 },
         uHole: { value: 0 }, uDepth: { value: 0 }, uEngrave: { value: 0 }, uHot: { value: new THREE.Color() }, uGround: { value: new THREE.Color() },
-        uCut: { value: 0 }, uHeat: { value: 0 }, uLine: { value: 0 }, uText: { value: this.texture },
+        uCut: { value: 0 }, uHeat: { value: 0 }, uLine: { value: 0 }, uText: { value: this.texture }, uHeatRound: { value: this.heatMap },
+        uFlame: { value: new THREE.Color() }, uEmber: { value: new THREE.Color() }, uHeart: { value: new THREE.Color() },
         uBand: { value: new THREE.Vector4(-1, -1, 0, 0) }, uBandX: { value: new THREE.Vector4(-1, -1, 0, 0) }, uView: { value: new THREE.Vector2(1, 1) },
       },
       transparent: true,
@@ -210,6 +249,11 @@ export class Band {
     this.core.renderOrder = -1;
     scene.add(this.group, this.core);
     this.lines = [];
+    /** How far it has been turned by hand (rad), how fast it is turning (rad/s), and the hand on it: null, or where on it. */
+    this.turned = 0;
+    this.speed = 0;
+    this.held = null;
+    this.ready = false;
   }
 
   /** What is engraved round it: lines of type, each said over until it is all the way round. */
@@ -226,28 +270,35 @@ export class Band {
       u.uHighlight.value.set(palette.figureHighlight);
       u.uHot.value.set(palette.accent);
       u.uGround.value.set(palette.ground);
-      u.uInk.value.set(isDark(palette.figure) ? '#efe6da' : '#1d1820');
+      const dark = isDark(palette.figure);
+      u.uInk.value.set(dark ? '#efe6da' : '#1d1820');
+      // (The brand's own: its heart the porcelain on the dark metal, on the pale no lighter than the rest, or it is lost.)
+      u.uFlame.value.set(palette.glow);
+      u.uEmber.value.set(palette.glowSpill);
+      u.uHeart.value.set(dark ? palette.ground : palette.glow);
     });
     this.draw();
   }
 
   draw() {
-    const g = this.canvas.getContext('2d'), { w, h } = STRIP;
+    const g = this.canvas.getContext('2d', TEXTURE_CANVAS), { w, h } = STRIP;
     g.clearRect(0, 0, w, h);
     if (!this.lines.length) return;
     g.fillStyle = '#fff';
     g.textBaseline = 'middle';
-    const size = 62, gap = 1.22, rows = this.lines.length, top = h / 2 - (rows - 1) * size * gap / 2;
-    g.font = `500 ${size}px "Cascadia Mono", "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace`;
-    this.lines.forEach((line, n) => {
-      const text = `${line}   `, wide = g.measureText(text).width, times = Math.max(1, Math.round(w / wide));
-      // (Spread to fit the strip exactly, so it meets itself round the back with no seam.)
-      const spread = (w - wide * times) / (text.length * times);
-      g.letterSpacing = `${spread.toFixed(2)}px`;
-      g.fillText(text.repeat(times), 0, top + n * size * gap);
-    });
-    g.letterSpacing = '0px';
+    // One line down the middle of the band, as big as takes it round whole times, so it meets itself with no gap.
+    const styles = getComputedStyle(document.documentElement), family = styles.getPropertyValue(WRITING.face).trim() || 'serif';
+    const font = size => `${WRITING.weight} ${size}px ${family}`, text = this.lines.map(line => `${line}   ·   `).join('');
+    g.font = font(100);
+    const wide = g.measureText(text).width / 100, times = Math.max(1, Math.round(w / (wide * WRITING.size))), size = w / (wide * times);
+    g.font = font(size);
+    g.fillText(text.repeat(times), 0, h / 2);
+    g.setTransform(1, 0, 0, 1, 0, 0);
     this.texture.needsUpdate = true;
+    // (Set again once its face is in, if it was not.)
+    if (this.faced) return;
+    this.faced = true;
+    afterLoader(() => document.fonts?.load(font(100), this.lines[0]).then(() => { if (!this.disposed) this.draw(); }).catch(() => {}), 'ring writing');
   }
 
   /**
@@ -267,6 +318,8 @@ export class Band {
     u.uHeat.value = heat;
     u.uHole.value = hole;
     u.uDepth.value = depth;
+    // (Polished as it is made: the coin's own finish until then, so the one can stand in for the other.)
+    u.uRoughness.value = .46 - .2 * depth;
     u.uEngrave.value = engrave;
     u.uBand.value.set(band ? band.top : -1, band ? band.bottom : -1, 0, 0);
     u.uBandX.value.set(band ? band.left : -1, band ? band.right : -1, 0, 0);
@@ -292,7 +345,104 @@ export class Band {
     u.uLine.value = core.line;
   }
 
-  hide() { this.group.visible = false; this.core.visible = false; }
+  /**
+   * Where on the band the ray meets it, as turns round its engraving (0 → 1); null if it passes it by. Its outside where
+   * that faces the ray, or its inside, seen through the ring. `reach`: how far past its edges still counts (px).
+   */
+  touched(ray, reach) {
+    const mesh = this.spin;
+    mesh.updateWorldMatrix(true, false);
+    const local = (this._ray ??= new THREE.Ray()).copy(ray).applyMatrix4((this._inverse ??= new THREE.Matrix4()).copy(mesh.matrixWorld).invert());
+    const { origin: o, direction: d } = local, most = RING.half + reach / this.group.scale.x;
+    const a = d.x * d.x + d.y * d.y, b = o.x * d.x + o.y * d.y, c = o.x * o.x + o.y * o.y - RING.outer ** 2, root = b * b - a * c;
+    if (root < 0 || a < 1e-9) return null;
+    for (const way of [-1, 1]) {
+      const t = (-b + way * Math.sqrt(root)) / a, z = o.z + d.z * t;
+      if (t > 0 && Math.abs(z) <= most) return (Math.atan2(o.y + d.y * t, o.x + d.x * t) / (Math.PI * 2) + 1) % 1;
+    }
+    return null;
+  }
+
+  /** Taken hold of: by the metal where `ray` meets it, or (none) beside it. */
+  grab(ray) {
+    const at = ray ? this.touched(ray, 4) : null;
+    this.held = { at, when: performance.now() };
+    this.speed = 0;
+  }
+
+  /** Dragged (px on the screen): the point held goes with the hand, as nearly as it can; or, beside it, so far a px across. */
+  drag(dx, dy) {
+    const { held } = this;
+    if (!held) return;
+    let by = dx * TURN.perPx;
+    if (held.at != null) {
+      // (Which way on the screen that point goes as the ring turns, and how far for a radian.)
+      const a = held.at * Math.PI * 2, way = (this._way ??= new THREE.Vector3()).set(-Math.sin(a) * RING.outer, Math.cos(a) * RING.outer, 0);
+      this.spin.updateWorldMatrix(true, false);
+      way.applyMatrix4((this._turnOnly ??= new THREE.Matrix4()).copy(this.spin.matrixWorld).setPosition(0, 0, 0));
+      const least = (this.group.scale.x * .6) ** 2;
+      by = (dx * way.x - dy * way.y) / Math.max(least, way.x * way.x + way.y * way.y);
+    }
+    const now = performance.now(), dt = Math.max(8, now - held.when) / 1000;
+    held.when = now;
+    this.turned += by;
+    this.speed += (THREE.MathUtils.clamp(by / dt, -TURN.fastest, TURN.fastest) - this.speed) * .35;
+  }
+
+  /** Let go: it runs on as fast as it was going (`stopped`: not at all). */
+  release(stopped) {
+    if (stopped || (this.held && performance.now() - this.held.when > 90)) this.speed = 0;
+    this.held = null;
+  }
+
+  /**
+   * The metal's heat, this frame: `ray` from the reader's pointer or `finger` on the screen (null, none), and whether the
+   * writing may show just now (`ready`: the ring made, and not being shut into the coin again).
+   */
+  light(ray, { finger, ready }) {
+    const now = performance.now() / 1000, dt = Math.min(.05, now - (this.litAt ?? now)), { heat, heatMap } = this, count = heat.length;
+    this.litAt = now;
+    this.ready = ready;
+    // Turning: on by itself once let go; held still, not at all.
+    if (this.held) { if (performance.now() - this.held.when > 60) this.speed *= Math.exp(-dt * 12); }
+    else if (this.speed) {
+      this.turned += this.speed * dt;
+      this.speed *= Math.exp(-dt * (ready ? TURN.friction : 6));
+      if (Math.abs(this.speed) < .015) this.speed = 0;
+    }
+    const rub = ready ? Math.min(1, Math.abs(this.speed) / TURN.hot) * TURN.glow : 0;
+    const on = ready && ray ? this.touched(ray, finger ? HEAT.reach.finger : HEAT.reach.mouse) : null;
+    if (on != null) { this.touch = { at: on, from: this.touch && now - this.touch.when < .1 ? this.touch.at : on, when: now, wide: finger ? HEAT.wide.finger : HEAT.wide.mouse }; }
+    const touch = ready && this.touch && now - this.touch.when < HEAT.stay ? this.touch : null;
+    if (!touch && !this.hot && rub < .02) return;
+    // (From where the hand was to where it is, the short way, so a quick one leaves no gaps.)
+    const way = touch ? ((touch.at - touch.from + 1.5) % 1) - .5 : 0;
+    let most = 0;
+    for (let i = 0; i < count; i++) {
+      let h = heat[i];
+      h = Math.max(0, h - dt * (h * (ready ? HEAT.down : 6) + HEAT.even));
+      if (touch) {
+        let d = ((i / count - touch.from + 1.5) % 1) - .5;
+        d = way >= 0 ? (d < 0 ? d : Math.max(0, d - way)) : (d > 0 ? d : Math.min(0, d - way));
+        const warm = Math.exp(-((d * Math.PI * 2 / touch.wide) ** 2) / 2);
+        if (warm > h) h += (warm - h) * (1 - Math.exp(-dt * HEAT.up));
+      }
+      if (rub > h) h += (rub - h) * (1 - Math.exp(-dt * HEAT.up));
+      heat[i] = h;
+      heatMap.image.data[i] = h * 255;
+      if (h > most) most = h;
+    }
+    this.hot = most > .003;
+    if (!this.hot) { heat.fill(0); heatMap.image.data.fill(0); }
+    heatMap.needsUpdate = true;
+  }
+
+  hide() {
+    if (this.hot) { this.hot = false; this.heat.fill(0); this.heatMap.image.data.fill(0); this.heatMap.needsUpdate = true; }
+    this.group.visible = this.core.visible = this.ready = false;
+    this.held = null;
+    this.speed = this.turned = 0;
+  }
 
   dispose() {
     this.mesh.geometry.dispose();
@@ -300,5 +450,7 @@ export class Band {
     this.material.dispose();
     this.coreMaterial.dispose();
     this.texture.dispose();
+    this.heatMap.dispose();
+    this.disposed = true;
   }
 }

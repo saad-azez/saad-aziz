@@ -1,3 +1,4 @@
+import { LITE, TEXTURE_CANVAS } from '../lib/device.js';
 import monogramLetters from '../assets/monogram-letters.svg';
 import monogramRing from '../assets/monogram-ring.svg';
 import portrait from '../assets/portrait.jpeg';
@@ -86,6 +87,11 @@ function markFile(tool, onDark) {
 export const hasMark = tool => Object.hasOwn(MARKS, tool);
 
 export const SIZE = 1024;
+/**
+ * A tool's mark is drawn into a face this big: on a phone half as wide, a quarter of the memory (there are some twenty of
+ * them, and a phone short of memory leaves canvases empty), and still finer than the coin is ever seen there.
+ */
+const MARK = LITE ? 512 : SIZE;
 /** How much of the face the mark's widest side takes. */
 const FILL = .62;
 
@@ -97,21 +103,42 @@ const FILL = .62;
  * side FILL of the face), so this is one draw: no rasterising an SVG at SIZE², no reading pixels back to find the ink.
  */
 function paintMark(context, image) {
-  context.clearRect(0, 0, SIZE, SIZE);
-  context.drawImage(image, 0, 0, SIZE, SIZE);
+  context.clearRect(0, 0, MARK, MARK);
+  context.drawImage(image, 0, 0, MARK, MARK);
+}
+
+/**
+ * A picture fetched, and asked for again (`TRIES` ms later) if it does not come: one dropped request on a phone's
+ * connection left the coin without its mark for the whole visit. Decoded into a bitmap off the main thread: drawn
+ * straight from the image, Safari sometimes draws nothing.
+ */
+const TRIES = [400, 1500, 4000];
+function fetchPicture(url, priority = 'low', attempt = 0) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.fetchPriority = priority;
+    image.decoding = 'async';
+    image.onload = () => (window.createImageBitmap ? createImageBitmap(image).catch(() => image) : Promise.resolve(image)).then(resolve);
+    image.onerror = () => {
+      if (attempt >= TRIES.length) { reject(new Error(`picture not loaded: ${url}`)); return; }
+      setTimeout(() => fetchPicture(url, priority, attempt + 1).then(resolve, reject), TRIES[attempt]);
+    };
+    image.src = attempt ? `${url}${url.includes('?') ? '&' : '?'}again=${attempt}` : url;
+  });
 }
 
 /** A tool with no mark is set in type, in the coin's contrasting ink. */
 function paintName(context, tool, onDark) {
-  context.clearRect(0, 0, SIZE, SIZE);
+  const S = context.canvas.width;
+  context.clearRect(0, 0, S, S);
   const family = getComputedStyle(document.body).fontFamily;
-  let size = 230;
+  let size = Math.round(S * .225);
   context.font = `600 ${size}px ${family}`;
-  while (context.measureText(tool).width > SIZE * FILL && size > 72) context.font = `600 ${size -= 4}px ${family}`;
+  while (context.measureText(tool).width > S * FILL && size > S * .07) context.font = `600 ${size -= 4}px ${family}`;
   context.textAlign = 'center';
   context.textBaseline = 'middle';
   context.fillStyle = onDark ? '#f7f1ea' : '#25202a';
-  context.fillText(tool, SIZE / 2, SIZE / 2);
+  context.fillText(tool, S / 2, S / 2);
 }
 
 /**
@@ -184,7 +211,7 @@ const drawWhole = (context, image, S) => {
 const plainPhoto = (canvas, image) => {
   const S = 512, c = S / 2;
   canvas.width = canvas.height = S;
-  const context = canvas.getContext('2d');
+  const context = canvas.getContext('2d', TEXTURE_CANVAS);
   context.beginPath();
   context.arc(c, c, c - 1, 0, Math.PI * 2);
   context.clip();
@@ -266,7 +293,7 @@ export function asciiAtlas() {
   atlas = document.createElement('canvas');
   atlas.width = S * glyphs.length;
   atlas.height = S;
-  const context = atlas.getContext('2d');
+  const context = atlas.getContext('2d', TEXTURE_CANVAS);
   context.fillStyle = '#fff';
   context.font = `800 ${Math.round(S * .9)}px ui-monospace, "SF Mono", Menlo, Consolas, "Courier New", monospace`;
   context.textAlign = 'center';
@@ -364,12 +391,11 @@ export function markCanvas(tool, onDark, ready) {
   let entry = cache.get(key);
   if (!entry) {
     const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = SIZE;
+    const url = markFile(tool, onDark) && fileUrl(markFile(tool, onDark));
+    canvas.width = canvas.height = url ? MARK : SIZE;
     entry = { canvas, done: false, waiting: new Set() };
     cache.set(key, entry);
-    const context = canvas.getContext('2d');
-    const name = markFile(tool, onDark);
-    const url = name && fileUrl(name);
+    const context = canvas.getContext('2d', TEXTURE_CANVAS);
     const finish = () => {
       entry.done = true;
       entry.waiting.forEach(callback => callback());
@@ -384,7 +410,7 @@ export function markCanvas(tool, onDark, ready) {
           if (!image.naturalWidth) continue;
           const scratch = document.createElement('canvas');
           scratch.width = scratch.height = Math.ceil(size);
-          const s = scratch.getContext('2d');
+          const s = scratch.getContext('2d', TEXTURE_CANVAS);
           s.drawImage(image, 0, 0, size, size);
           s.globalCompositeOperation = 'source-in';
           s.fillStyle = MONOGRAM_GOLD;
@@ -400,15 +426,14 @@ export function markCanvas(tool, onDark, ready) {
       paintName(context, tool, onDark);
       finish();
     } else {
-      const source = `${name}.png`;
-      const image = new Image();
-      // Fetched and decoded (off the main thread) once the opening has settled, then painted at the next free moment.
-      const paint = () => afterLoader(() => {
-        paintMark(context, image);
-        finish();
-      }, `coin mark ${tool}`);
-      const failed = () => { paintName(context, tool, onDark); finish(); };
-      afterLoader(() => { image.src = url; image.decode().then(paint, () => (image.complete && image.naturalWidth ? paint() : failed())); }, 'coin mark');
+      // Fetched with the site for the marks the hero's coin turns through (it is on the first screen), and for the rest once
+      // the loader has gone; painted, a moment's work each, from then on, one at a time.
+      const first = COIN_SKILLS.includes(tool);
+      const fetched = first ? fetchPicture(url, 'high') : new Promise((resolve, reject) => { afterLoader(() => fetchPicture(url).then(resolve, reject), 'coin mark', false, true); });
+      fetched.then(
+        picture => afterLoader(() => { paintMark(context, picture); picture.close?.(); finish(); }, `coin mark ${tool}`, true, true),
+        () => { paintName(context, tool, onDark); finish(); },
+      );
     }
   }
   if (ready) (entry.done ? ready() : entry.waiting.add(ready));
@@ -442,15 +467,14 @@ const loading = new Map();
 /** A prepared field: the colour in the top half of the sheet, the shape in the red of the bottom half. */
 function loadMorph(url) {
   return new Promise((resolve, reject) => {
-    const image = new Image();
     afterLoader(() => {
-      image.src = url;
-      image.decode().then(() => afterLoader(() => {
+      fetchPicture(url).then(image => afterLoader(() => {
         const S = MORPH.size, N = S * S;
         const canvas = document.createElement('canvas');
         canvas.width = S; canvas.height = S * 2;
         const context = canvas.getContext('2d', { willReadFrequently: true });
         context.drawImage(image, 0, 0);
+        image.close?.();
         const sheet = context.getImageData(0, 0, S, S * 2).data, data = new Uint8Array(N * 4);
         for (let i = 0; i < N; i++) {
           const o = i * 4;

@@ -89,10 +89,14 @@ const curvedLink = stop => {
   return { ...link, onClick: event => { event.stopPropagation(); link.onClick?.(event); } };
 };
 
+/** What the opened clock lists. On a phone the header has no room for the CV, so it is here (SiteHeader.css hides it there). */
+const CV = { label: 'CV', href: '/saad-aziz-cv.pdf', tab: true };
+const portalStops = compact => (compact ? [...STOPS.slice(0, -1), CV, STOPS.at(-1)] : STOPS);
+
 /** A station's link props: scrolls in place for a section, follows an href otherwise. */
 const stopLink = (stop, then) => (stop.section
   ? sectionLink(stop.section, then)
-  : { href: stop.href, onClick: then });
+  : { href: stop.href, onClick: then, ...(stop.tab && { target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'CV (opens in a new tab)' }) });
 
 /* The time zone, as the system names it: "Pakistan Standard Time", "UTC+5". */
 const zonePart = style => new Intl.DateTimeFormat('en-GB', { timeZone: PERSON.timezone, timeZoneName: style })
@@ -133,13 +137,15 @@ const SECOND_STEP = reducedMotion ? 1000 : 125;
 /* How long after the last scroll the clock rings again, in ms. */
 const RING_AFTER_SCROLL = 400;
 
-/* The header's line makes room for the names. It does not dip into a bowl of its own: it follows the names' own
-   curve, an arc round the clock's centre a fixed distance below their letters (LINE_R, drawing units), so the gap
-   between word and line is the same all along the word. Where that arc stays above the rule — the dial at rest — the
-   line stays straight; once the dial grows under the pointer the arc reaches below the rule and the line wraps it,
-   rounded into the rule either side (BEND_ROUND px). BEND_HALF is the widest the wrap can get, in px either side. */
+/* The header's line makes room for the names. It is one path, straight from end to end but for the stretch under the
+   word: there it follows the names' own curve, an arc round the clock's centre a fixed distance below their letters
+   (LINE_R, drawing units), so the gap between word and line is the same all along the word. Where that arc stays above
+   the line (the dial at rest) the line stays straight; once the dial grows under the pointer the arc reaches below it and
+   the line wraps it, rounded into the straight either side (BEND_ROUND px). BEND_HALF is the widest the wrap can get. */
 const BEND_HALF = 90;
 const BEND_ROUND = 7;
+/* On a phone the dial never grows, so the arc would only graze the line: there it is let down to this many px below it. */
+const BEND_COMPACT = 7;
 const BEND_LEAD = 0.15;   // the line starts to dip this long before the first name
 
 /* Geometry, in drawing units. The ring is r=40; everything else is relative. */
@@ -652,83 +658,49 @@ export default function SketchClock({ draw = false }) {
     return () => context.revert();
   }, []);
 
-  // The line makes room. The header's own rule, straight at rest, wraps under the names while one is showing: it runs
-  // along the names' own arc (LINE_R, round the clock's centre), so a word is the same height above it all the way
-  // along, and it follows the dial as it grows and shrinks. The stretch under the clock is masked out of the rule and
-  // this component draws the wrap in its place, in the rule's own colour, overlapping it 2px a side.
-  useEffect(() => {
-    if (reducedMotion) return;
+  // The line makes room. The header's rule is a single path (SiteHeader.jsx), straight at rest; while a name is showing
+  // that same path dips in the middle, under the clock, following the dial as it grows and shrinks. Nothing is laid over
+  // it or cut out of it, so its weight and colour are the same all the way along.
+  useLayoutEffect(() => {
     const root = rootRef.current;
     const dialEl = dialRef.current;
     const rule = document.querySelector('.site-header .hero__rule--top');
-    const bend = root.querySelector('.hero__clock-bend');
-    const path = bend?.querySelector('path');
-    if (!rule || !bend || !path || !dialEl) return;
-    const W = BEND_HALF * 2;
-    const c = W / 2;
-    const STEP = 2;           // px between the line's sampled points
-    const state = { t: 0 };   // how far the line has gone to the names' arc: 0 straight, 1 wrapped
-    let target = false, tween = null, ticking = false, gapLeft = 0, centreY = 0, unit = 0, shown = false;
+    const path = rule?.querySelector('path');
+    if (!path || !dialEl) return;
+    const state = { t: 0 };   // how far the line has gone: 0 straight, 1 bent
+    let target = false, tween = null, ticking = false, drawn = '';
 
-    const clearMask = () => {
-      rule.style.removeProperty('mask-image');
-      rule.style.removeProperty('-webkit-mask-image');
-    };
-    // Where the clock's centre is, from the rule's centre line (y=0.5 in the bend's own box), and a drawing unit in px.
-    const measure = () => {
-      const r = root.getBoundingClientRect();
-      const l = rule.getBoundingClientRect();
-      const centre = r.left + r.width / 2;
-      gapLeft = centre - l.left - c;
-      centreY = r.top + r.height / 2 - l.top;
-      unit = r.width / VB;
-      bend.style.left = `${centre - r.left - c}px`;
-      bend.style.top = `${l.top - r.top}px`;
-    };
-    const hide = () => {
-      if (!shown) return;
-      shown = false;
-      clearMask();
-      bend.style.visibility = 'hidden';
-    };
     const paint = () => {
-      // The arc's radius at the dial's present scale (it grows a third under the pointer), and how far below the rule
-      // its lowest point reaches. At rest it does not reach it: the names already clear the straight line.
-      const R = LINE_R * unit * gsap.getProperty(dialEl, 'scale');
-      const reach = centreY + R - 0.5;
-      const k = Math.min(BEND_ROUND, reach);
-      if (state.t < 0.01 || reach < 0.5) { hide(); return; }
-      // The rule and the arc, joined by a rounded max so the line leaves the rule smoothly; then eased in by t.
-      const ys = [];
-      let from = -1, to = -1;
-      for (let x = 0; x <= W; x += STEP) {
-        const dx = x - c;
-        const arc = Math.abs(dx) < R ? centreY + Math.sqrt(R * R - dx * dx) : -Infinity;
-        const h = Math.min(1, Math.max(0, 0.5 + (arc - 0.5) / (2 * k)));
-        const y = 0.5 + state.t * ((arc - 0.5) * h + k * h * (1 - h));
-        if (y > 0.6) { if (from < 0) from = x; to = x; }
-        ys.push(y);
+      // (The header row's box: the rule is its bottom edge.)
+      const row = rule.parentElement.getBoundingClientRect();
+      const end = row.width.toFixed(2);
+      let d = `M0 .5H${end}`;
+      if (state.t > 0) {
+        const r = root.getBoundingClientRect();
+        const c = r.left + r.width / 2 - row.left;
+        const centreY = r.top + r.height / 2 - (row.bottom - 1);
+        const R = Math.max(LINE_R * (r.width / VB) * gsap.getProperty(dialEl, 'scale'), isCompact() ? BEND_COMPACT + 0.5 - centreY : 0);
+        const reach = centreY + R - 0.5;   // how far below the line the arc's lowest point is
+        if (reach >= 0.5) {
+          // The line and the arc, joined by a rounded max so one runs smoothly into the other; then eased in by t.
+          const k = Math.min(BEND_ROUND, reach);
+          d = 'M0 .5';
+          for (let dx = -BEND_HALF; dx <= BEND_HALF; dx++) {
+            if (Math.abs(dx) >= R) continue;
+            const arc = centreY + Math.sqrt(R * R - dx * dx) - 0.5;
+            const h = Math.min(1, Math.max(0, 0.5 + arc / (2 * k)));
+            if (h > 0) d += `L${f(c + dx)} ${f(0.5 + state.t * (arc * h + k * h * (1 - h)))}`;
+          }
+          d += `L${end} .5`;
+        }
       }
-      if (from < 0) { hide(); return; }
-      // Only the stretch that leaves the rule is cut out of it and drawn here (2px over the rule a side), so the
-      // line's weight never changes along a straight run.
-      const x0 = Math.max(0, from - 2 * STEP), x1 = Math.min(W, to + 2 * STEP);
-      let d = '';
-      for (let x = x0; x <= x1; x += STEP) d += `${d ? 'L' : 'M'}${x} ${ys[x / STEP].toFixed(2)}`;
-      const a = gapLeft + x0 + 2, b = gapLeft + x1 - 2;
-      const mask = `linear-gradient(to right, #000 ${a}px, transparent ${a}px, transparent ${b}px, #000 ${b}px)`;
-      rule.style.setProperty('mask-image', mask);
-      rule.style.setProperty('-webkit-mask-image', mask);
-      path.setAttribute('d', d);
-      if (!shown) { shown = true; bend.style.visibility = 'visible'; }
+      if (d !== drawn) { drawn = d; path.setAttribute('d', d); }
     };
-    // Painted every frame while it may be moving: the wrap easing in or out, or the dial growing under it.
-    // (Measured every frame too: the rule scrolls with the page and the clock does not, so a few px of scroll would
-    // otherwise leave the wrap hanging off the line.)
+    // Painted every frame while it may be moving: easing in or out, the dial growing under it, or the page scrolling the
+    // rule past the clock, which stays.
     const tick = () => {
-      measure();
       paint();
-      if (!target && state.t <= 0) { gsap.ticker.remove(tick); ticking = false; hide(); }
+      if (!target && state.t <= 0) { gsap.ticker.remove(tick); ticking = false; }
     };
     // `now`: at once, the line on its way off the screen.
     const set = (on, now = false) => {
@@ -736,7 +708,6 @@ export default function SketchClock({ draw = false }) {
       if (on && root.hasAttribute('data-afloat')) return;
       if (on === target) return;
       target = on;
-      if (on) measure();
       tween?.kill();
       tween = gsap.to(state, {
         t: on ? 1 : 0,
@@ -746,16 +717,15 @@ export default function SketchClock({ draw = false }) {
       });
       if (!ticking) { ticking = true; gsap.ticker.add(tick); }
     };
-    const onResize = () => { measure(); paint(); };
-    window.addEventListener('resize', onResize);
-    measure();
-    bendRef.current = { set };
+    paint();
+    const observer = new ResizeObserver(paint);
+    observer.observe(rule.parentElement);
+    if (!reducedMotion) bendRef.current = { set };
     return () => {
-      window.removeEventListener('resize', onResize);
+      observer.disconnect();
       tween?.kill();
       gsap.ticker.remove(tick);
       bendRef.current = null;
-      clearMask();
     };
   }, []);
 
@@ -971,6 +941,8 @@ export default function SketchClock({ draw = false }) {
     if (!root || !button || !svg || !overlay || !body) return;
 
     const label = root.querySelector('.hero__clock-label');
+    const coin = root.querySelector('.hero__clock-coin');
+    const names = root.querySelectorAll('.hero__clock-stop');
     const ticks = svg.querySelectorAll('.hero__clock-tick');
     const hands = svg.querySelectorAll('.hero__clock-hand, .hero__clock-pin');
     const links = body.querySelectorAll('.hero__clock-portal-nav a');
@@ -1012,6 +984,7 @@ export default function SketchClock({ draw = false }) {
       const done = () => {
         closing.current = false;
         delete root.dataset.big;
+        delete root.dataset.homing;
         settled();
         if (returnFocus) button.focus({ preventScroll: true });
       };
@@ -1032,6 +1005,7 @@ export default function SketchClock({ draw = false }) {
           gsap.set(overlay, { autoAlpha: 0 });
           // Home, and exactly the size the stylesheet gives it: hand it back.
           gsap.set(svg, { clearProps: 'position,left,top,width,height,transform' });
+          gsap.set(coin, { clearProps: 'transform' });
           portalTl.current = null;
           done();
         },
@@ -1041,6 +1015,9 @@ export default function SketchClock({ draw = false }) {
         .to(rays, { drawSVG: '0%', duration: 0.3, ease: 'power2.in', stagger: 0.015 }, 0)
         .to(body, { autoAlpha: 0, duration: 0.3, ease: EASE.leave }, 0.05)
         .to(svg, { x: 0, y: 0, width: size, height: size, duration: 0.65, force3D: false, autoRound: false }, 0.2)
+        // The coin comes home with the dial, back under it as it lands (data-homing: SketchClock.css).
+        .to(coin, { x: 0, y: 0, scale: 1, duration: 0.65, force3D: false }, 0.2)
+        .call(() => { root.dataset.homing = ''; }, null, 0.6)
         .to(ticks, { attr: { 'stroke-width': TICK_W }, duration: 0.65 }, 0.2)
         .to(fill, { autoAlpha: 0, duration: 0.4, ease: EASE.blend }, 0.3)
         .to(hands, { autoAlpha: 1, duration: 0.35, ease: EASE.blend }, 0.5)
@@ -1068,6 +1045,8 @@ export default function SketchClock({ draw = false }) {
     // this point and scale the whole move with it — landing the big clock
     // low and oversized. Stop it where it is.
     gsap.killTweensOf([button, label]);
+    // A name still up goes at once, or it would grow with the dial.
+    if (names.length) gsap.to(names, { autoAlpha: 0, duration: 0.12, ease: EASE.blend, overwrite: true });
 
     // Where the dial is, and where the middle of the viewport is. The hover
     // scale on the button (wherever its tween had got to) is folded into the
@@ -1183,6 +1162,9 @@ export default function SketchClock({ draw = false }) {
       .to(arm, { autoAlpha: 0, duration: 0.25, ease: EASE.blend }, 0.85)
       .fromTo(rays, { drawSVG: '0%' }, { drawSVG: '0% 100%', duration: 0.5, stagger: 0.03, ease: 'power2.out' }, 0.8)
       .to(svg, { x: cx1 - cx, y: cy1 - cy, width: rest * s1, height: rest * s1, force3D: false, autoRound: false }, 0)
+      // The coin under it goes with it, by the same measure, and fades on the way (data-big: SketchClock.css): one
+      // clock leaves, and nothing of it stays behind.
+      .to(coin, { x: cx1 - cx, y: cy1 - cy, scale: s1, force3D: false }, 0)
       // The attribute, not the CSS property: GSAP rounds CSS pixel values to
       // whole numbers, and 0.2 rounds to 0 — which erased the ticks.
       .to(ticks, { attr: { 'stroke-width': 1.5 / (s1 * unit) } }, 0)
@@ -1270,9 +1252,6 @@ export default function SketchClock({ draw = false }) {
       {/* The coin under the clock once it is alone over the page; and a probe that measures the home-bar inset. */}
       <span className="hero__clock-coin" aria-hidden="true"><RingBorder shape="round" /></span>
       <span className="hero__clock-safe" ref={safeRef} aria-hidden="true" />
-      <svg className="hero__clock-bend" aria-hidden="true" focusable="false" width={BEND_HALF * 2} height="40" viewBox={`0 0 ${BEND_HALF * 2} 40`}>
-        <path className="hero__clock-bend-line" d="" />
-      </svg>
       {/* The dial opens the clock and nothing else. While the clock is open or
           closing, a click on its (big) drawing must not reopen it: a tap
           outside the ring closes it on pointerdown, and that same tap's click
@@ -1364,7 +1343,7 @@ export default function SketchClock({ draw = false }) {
         <div className="hero__clock-portal-row">
           <FlipCard kind="hour" />
           <nav className="hero__clock-portal-nav" aria-label="Sections">
-            {STOPS.map(s => (
+            {portalStops(compact).map(s => (
               <a key={s.label} {...stopLink(s, () => setOpen(false))}>{s.label}</a>
             ))}
           </nav>

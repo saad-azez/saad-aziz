@@ -9,6 +9,7 @@ import Words from '../ui/Words.jsx';
 import { scrollToY } from '../../lib/smoothScroll.js';
 import { setSectionLanding } from '../../lib/sectionLink.js';
 import { clamp } from '../../lib/math.js';
+import { LITE } from '../../lib/device.js';
 import Footer from './Footer.jsx';
 import { useCoin } from './useCoin.js';
 import Calendar from './Calendar.jsx';
@@ -38,7 +39,16 @@ const PICKED = 380;
  * The contact is laid under the ring's last screen, and stands still there while the ring shuts into the coin (`e`,
  * 0 → 1, a screen of scroll: JOIN) and a little longer (Contact.css .contact__hold). The form comes in over IN of it.
  */
-const IN = [.6, .95], HELD = 1.35, LANDS = 1.12;
+/**
+ * On a touch screen it does not stand still at all: it is page like any other, and scrolls in under the ring as that
+ * shuts (Contact.css [data-loose]). Held (`position: sticky`) as a finger moves the page and the stage draws, Safari puts
+ * it a frame late every other frame, and the whole form shook, 3 or 4 px. The coin shuts where its place will be as the
+ * ring's scroll ends, and is taken along from there (DotStage joinPlace).
+ */
+const LOOSE = LITE && !reducedMotion;
+/** How far down the screen is clear of the clock (px). */
+const CLEAR = 100;
+const IN = [.6, .95], HELD = LOOSE ? 1.1 : 1.35, LANDS = LOOSE ? HELD : 1.12;
 /** What the project is, in a few lines. */
 const briefOf = ({ idea, kind, budget }) => `${idea.trim() ? `${idea.trim()}\n\n` : ''}Project: ${kind}\nBudget: ${budget}`;
 /** The whole of it written out, for the email it becomes if it cannot be sent from here. */
@@ -57,7 +67,7 @@ function letterOf(values) {
  * coin is tossed into the straw hat in the footer. If it cannot go, the form says so and offers it as an email instead.
  */
 export default function Contact() {
-  const rootRef = useRef(null), holdRef = useRef(null), pinRef = useRef(null), headRef = useRef(null), formRef = useRef(null), proxyRef = useRef(null), hatRef = useRef(null), doneRef = useRef(null);
+  const rootRef = useRef(null), holdRef = useRef(null), pinRef = useRef(null), headRef = useRef(null), formRef = useRef(null), proxyRef = useRef(null), stillRef = useRef(null), hatRef = useRef(null), doneRef = useRef(null);
   const [values, setValues] = useState(EMPTY);
   /** The question asked, and which way it was come to: 1 on, -1 back, 0 neither. */
   const [{ step, way }, setAt] = useState({ step: 0, way: 0 });
@@ -80,21 +90,22 @@ export default function Contact() {
   const stand = () => ({ top: rootRef.current.getBoundingClientRect().top + window.scrollY, held: holdRef.current.offsetHeight - pinRef.current.offsetHeight });
   /** The page's scroll with the form in, and the coin beside it. */
   const homeY = () => { const { top, held } = stand(); return top + held * LANDS / HELD; };
-  const coin = useCoin({ proxyRef, hatRef, homeY });
+  const coin = useCoin({ proxyRef, stillRef, hatRef, homeY });
 
-  // The form comes in as the ring shuts, and goes out again on the way up.
+  // The form comes in as the ring shuts, and goes out again on the way up. (On a touch screen the page's own scroll does that.)
   useEffect(() => {
     const pin = pinRef.current;
     let frame = 0;
     const run = () => {
       frame = 0;
+      if (LOOSE) return;
       const { top, held } = stand(), e = held < 1 ? 1 : (window.scrollY - top) / held * HELD, t = clamp((e - IN[0]) / (IN[1] - IN[0]), 0, 1);
       pin.style.setProperty('--in', (t * t * (3 - 2 * t)).toFixed(4));
       pin.toggleAttribute('data-live', t > .5);
     };
     const onScroll = () => { if (!frame) frame = requestAnimationFrame(run); };
     // (Come to with the keyboard before it is in: brought in.)
-    const onFocus = () => { if (!pin.hasAttribute('data-live')) scrollToY(homeY(), { immediate: reducedMotion }); };
+    const onFocus = () => { if (!LOOSE && !pin.hasAttribute('data-live')) scrollToY(homeY(), { immediate: reducedMotion }); };
     run();
     setSectionLanding('contact', homeY);
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -126,6 +137,9 @@ export default function Contact() {
     if (!way) return;
     const line = window.matchMedia('(pointer: fine)').matches && formRef.current?.querySelector('.input');
     (line || headRef.current)?.focus({ preventScroll: true });
+    // (Its card gone up under the clock, from writing on the last one over a phone's keyboard: brought back down clear of it.)
+    const top = formRef.current?.getBoundingClientRect().top;
+    if (LOOSE && top < CLEAR) scrollToY(window.scrollY + top - CLEAR);
   }, [step, way]);
 
   const set = (name, value) => {
@@ -291,7 +305,7 @@ export default function Contact() {
   const met = Boolean(outcome?.booked);
 
   return (
-    <section className="contact" id="contact" ref={rootRef} aria-label={CONTACT.label} data-phase={phase} data-leaving={leaving || undefined}>
+    <section className="contact" id="contact" ref={rootRef} aria-label={CONTACT.label} data-phase={phase} data-leaving={leaving || undefined} data-loose={LOOSE || undefined} style={{ '--held': `${HELD * 100}vh` }}>
       <div className="contact__hold" ref={holdRef}>
         <div className="contact__pin" ref={pinRef}>
         <div className="contact__desk">
@@ -340,7 +354,7 @@ export default function Contact() {
 
         {/* The coin's place: the stage draws it over this (useCoin); and what it stands for. It says nothing the form does not. */}
         <div className="contact__side" aria-hidden="true">
-          <div className="contact__coin" ref={proxyRef} />
+          <div className="contact__coin" ref={proxyRef}>{LOOSE && <canvas className="contact__still" ref={stillRef} />}</div>
           <p className="contact__saying" key={saying}>{saying}</p>
         </div>
       </div>

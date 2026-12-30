@@ -18,6 +18,14 @@ import { BOUNDS, CENTRE, STROKES, smileLines, tracePart } from './smile.js';
 const MAX_STEP = 1 / 24;
 /** Never later than this does the sheet lift, if the page has not said it is ready. */
 const GIVE_UP = 16;
+/** This far in (s) there is something to look at, the count and the first of the smile: the page is told ('showing'). */
+const SHOWING = .22;
+/** How often the page hears that the loader is still drawing (ms), and how many frames in a row may fail before it gives up. */
+const BEAT = 500;
+const FAILURES = 5;
+
+/** The 1's own right margin is this much wider than a 0's left one (em / 1000: 31 and 23, glyphs.js). */
+const ONE_GAP = 8;
 
 const out2 = t => 1 - (1 - t) * (1 - t);
 const in2 = t => t * t;
@@ -73,7 +81,7 @@ function bakeNoise(size) {
 export class LoaderScene {
   /**
    * `canvas`: the visible canvas. `post`: how it tells the page what has happened
-   * ('started', 'reveal', 'done', 'failed'). `options`: { width, height, dpr, colours,
+   * ('started', 'showing', 'beat', 'count', 'reveal', 'done', 'failed'). `options`: { width, height, dpr, colours,
    * metrics: { gutter, display, unit }, seen, reduced }.
    */
   constructor(canvas, post, options) {
@@ -113,8 +121,6 @@ export class LoaderScene {
     // (Lost after it is done is its own doing: stop() lets the context go.)
     this.canvas.addEventListener?.('webglcontextlost', () => { if (this.finished) return; this.stop(); this.post({ type: 'failed' }); });
     this.layout();
-    this.phase('started');
-    this.post({ type: 'started' });
     this.request = requestAnimationFrame(this.frame);
   }
 
@@ -272,7 +278,11 @@ export class LoaderScene {
       c.fillStyle = '#f00';
       [...digits].forEach((digit, i) => {
         const glyph = DIGITS[+digit];
-        const x = i * l.cell + (l.cell - glyph.advance * size) / 2;
+        // Every figure sits in the middle of a cell the same width, so the count does not shiver as it runs. Only the 1 of
+        // 100 leaves its cell's middle: narrow as it is, it stood apart. It goes up to the 0, as far from it as the 0s are
+        // from each other (ONE_GAP: the difference between the two figures' own margins).
+        const lead = i === 0 && digit === '1';
+        const x = i * l.cell + (lead ? l.cell - (glyph.advance - ONE_GAP) * size - (l.cell - DIGITS[0].advance * size) / 2 : (l.cell - glyph.advance * size) / 2);
         c.setTransform(size, 0, 0, size, x, y);
         c.fill(paths.digits[+digit]);
       });
@@ -317,9 +327,19 @@ export class LoaderScene {
     const began = performance.now();
     try {
       this.step(dt);
+      this.failures = 0;
     } catch (error) {
-      // A frame that cannot be drawn must not stop the next one, or the exit.
+      // One frame that cannot be drawn must not stop the next one, or the exit; several in a row and nothing is showing.
+      this.failures = (this.failures ?? 0) + 1;
       if (!this.warned) { this.warned = true; console.warn('Loader frame failed', error); }
+    }
+    // (A lost context draws nothing and says nothing: asked for, as its event does not always come in a worker.)
+    if (!this.finished && (this.failures >= FAILURES || this.gl.isContextLost())) { this.stop(); this.post({ type: 'failed' }); return; }
+    // Started only once a frame has been drawn, not when it was about to be.
+    if (!this.failures) {
+      if (!this.told) { this.told = true; this.phase('started'); this.post({ type: 'started' }); }
+      if (!this.showing && this.clock >= SHOWING) { this.showing = true; this.phase('showing'); this.post({ type: 'showing' }); }
+      if (!this.finished && !(began - this.beatAt < BEAT)) { this.beatAt = began; this.post({ type: 'beat' }); }
     }
     const spent = performance.now() - began;
     stats.work += spent;
@@ -343,7 +363,7 @@ export class LoaderScene {
     }
 
     let pull = 0, starSize = 0, hole = -1, amp = 0, fade = 1, countAlpha = 1, finish = false;
-    let rise = reduced ? 0 : 1 - (1 - span(clock, .1, .9)) ** 3;
+    let rise = reduced ? 0 : 1 - (1 - span(clock, 0, .5)) ** 3;
     rise = 1 - rise;
 
     if (this.exitAt != null) {

@@ -48,6 +48,19 @@
 /* The hero keeps the header's room in its own layout, empty. */
 .hero__top--spacer { height: 74px; padding: 0; }
 
+/* Tablets: the CV and the button read as one group. */
+@media (min-width: 701px) and (max-width: 1199px) {
+  .site-header .hero__nav { gap: 24px; }
+  .site-header .hero__nav .ring-btn { --ring-size: 46px; }
+  .site-header__cv { font-size: 14px; }
+}
+
+/* Phones: the mark, the clock, one small button. The CV is in the opened clock (SketchClock.jsx: portalStops). */
 @media (max-width: 700px) {
+  .site-header__cv { display: none; }
+  .site-header .hero__nav .ring-btn { --ring-size: 38px; padding: 0 1.25em; }
+  .site-header .hero__nav .ring-btn__arrow { display: none; }
+  /* As easy to tap as it was: 46px tall under the finger. */
+  .site-header .hero__nav .ring-btn::after { content: ''; position: absolute; inset: -4px 0; }
   .hero__top--spacer { height: 60px; }
 }

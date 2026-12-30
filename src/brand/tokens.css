@@ -42,6 +42,9 @@
 
   /* --- accent: muted wine ------------------------------------------------- */
   --accent: #87475a;           /* the signal — labels, the %, silhouette edges */
+  /* The ring's inscription alight (3D only): the accent as it is on the dark, on the dark ring, its light the accent's own. */
+  --glow: #dba8b9;
+  --glow-spill: #87475a;
 
   /* --- figure: the 3D word (3D only) ------------------------------------- */
   --figure: #302630;           /* the letters' lit faces */
@@ -104,6 +107,9 @@
 @media (max-width: 600px), (max-height: 520px) and (orientation: landscape) {
   :root { --rail: 0px; }
 }
+/* Phones and tablets: a margin wide enough that the lamp hangs in a strip of its own, clear of the header's button. */
+@media (max-width: 1199px) { :root { --gutter: 40px; } }
+@media (max-width: 700px) { :root { --gutter: 22px; } }
 
 /* The same roles, by night. Nothing else changes: the type, the spacing and
    the layout are scheme-blind. */
@@ -124,6 +130,8 @@
 
     /* --- accent: muted wine, lifted for the dark ------------------------- */
     --accent: #dba8b9;
+    --glow: #87475a;           /* (on the pale ring, the other way about) */
+    --glow-spill: #dba8b9;
 
     /* --- figure: bone letters ------------------------------------------ */
     --figure: #e9dfe5;

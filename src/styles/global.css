@@ -58,6 +58,12 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
+/* On a phone the browser's bars sit over the page, past the ends of the wall below: the ground there is the wall's own
+   colour where it ends, so the wall runs on under them without a step. */
+@media (pointer: coarse) {
+  html { background-color: color-mix(in srgb-linear, var(--ground-glow) 48%, var(--ground)); }
+}
+
 /* Webflow: Body (All Pages) tag selector. */
 body {
   margin: 0;
@@ -92,7 +98,9 @@ body {
 body::before {
   content: '';
   position: fixed;
-  inset: 0;
+  inset: 0 0 auto;
+  /* (The full screen's height, as the pinned screens are: the light does not move as a phone's address bar does.) */
+  height: 100vh;
   z-index: -1;
   pointer-events: none;
   background: var(--lit-wall);

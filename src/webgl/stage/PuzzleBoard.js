@@ -1,3 +1,4 @@
+import { TEXTURE_CANVAS } from '../../lib/device.js';
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SURFACE_LIGHTING } from '../hero/lighting.glsl.js';
@@ -275,6 +276,8 @@ function shadowTexture() {
   return new THREE.CanvasTexture(canvas);
 }
 
+const bodyFace = () => getComputedStyle(document.documentElement).getPropertyValue('--font-body').trim() || 'sans-serif';
+
 export class Puzzle {
   constructor() {
     this.scene = new THREE.Scene();
@@ -313,9 +316,10 @@ export class Puzzle {
    * The coin in pieces, as components/process laid it out (`disc`: `{ x, y, r }`, its middle and radius on the pinned
    * screen; `spots`: where each of the eight goes, `{ x, y, z, rx, rz }`; `labels`: what each is, and `heart`, what
    * the middle is; `tall`, an upright
-   * screen), each piece `thick` px through, as the coin is at that size. Made again only when that changes.
+   * screen), each piece `thick` px through, as the coin is at that size. Made again only when that changes. Begun here,
+   * and made by `step`, a part at a time.
    */
-  build(layout, thick) {
+  begin(layout, thick) {
     this.layout = layout;
     this.tops = null;
     const { disc, labels } = layout, R = disc.r;
@@ -323,10 +327,21 @@ export class Puzzle {
     if (key === this.key) return;
     this.key = key;
     this.clear();
+    this.making = this.parts(R, thick);
+  }
+
+  /** Make the next part of what was begun (a few ms each); whether there is more of it to make. */
+  step() {
+    if (this.making?.next().done) this.making = null;
+    return Boolean(this.making);
+  }
+
+  * parts(R, thick) {
     const { centre, ring, cell } = discPieces();
+    yield;
     const bevel = Math.min(R * cell * BEVEL, thick * .45), depth = Math.max(.5, thick - bevel * 2);
     this.thick = thick;
-    [centre, ...ring].forEach((piece, i) => {
+    for (const [i, piece] of [centre, ...ring].entries()) {
       let geometry = new THREE.ExtrudeGeometry(new THREE.Shape(piece.outline.map(([x, y]) => new THREE.Vector2(x * R, y * R))), {
         // (Its bevel inside its line, so the coin's rim is where the coin's is; a hair over it, so no crack shows.)
         depth, steps: 1, curveSegments: 1,
@@ -343,7 +358,8 @@ export class Puzzle {
       // When the blade comes to it (CARVE); and whether it is on a cut (1), to lie flush in the face until then: if the
       // nearest point of its outline is on one (not the coin's own rim, which keeps its round).
       const carve = new Float32Array(count), join = new Float32Array(count);
-      const line = piece.outline.map(([x, y]) => [x * R, y * R, Math.hypot(x + piece.home[0], y + piece.home[1]) < .995 ? 1 : 0]);
+      const line = new Float64Array(piece.outline.length * 3);
+      piece.outline.forEach(([x, y], k) => line.set([x * R, y * R, Math.hypot(x + piece.home[0], y + piece.home[1]) < .995 ? 1 : 0], k * 3));
       for (let k = 0; k < count; k++) {
         const x = position.getX(k) / R + piece.home[0], y = position.getY(k) / R + piece.home[1];
         onDisc[k * 2] = x;
@@ -351,7 +367,10 @@ export class Puzzle {
         carve[k] = carveAt(x, y);
         const px = position.getX(k), py = position.getY(k);
         let near = Infinity;
-        line.forEach(([lx, ly, cut]) => { const d = (lx - px) ** 2 + (ly - py) ** 2; if (d < near) { near = d; join[k] = cut; } });
+        for (let o = 0; o < line.length; o += 3) {
+          const dx = line[o] - px, dy = line[o + 1] - py, d = dx * dx + dy * dy;
+          if (d < near) { near = d; join[k] = line[o + 2]; }
+        }
       }
       geometry.setAttribute('aDisc', new THREE.BufferAttribute(onDisc, 2));
       geometry.setAttribute('aCarve', new THREE.BufferAttribute(carve, 1));
@@ -365,7 +384,11 @@ export class Puzzle {
       this.shades.add(shade);
       // (The eight in DOCK order, after the middle: which one it is of them, -1 for the middle.)
       this.pieces.push({ ...piece, mesh, shade, order: i - 1, far: Math.hypot(...piece.home) });
-    });
+      yield;
+      // (Where what it is goes on its back, worked out now and kept: puzzleLabels.)
+      this.fit(this.pieces[i]);
+      yield;
+    }
     this.welds = weldTimes(this.pieces);
     /** Half a piece's thickness, face to face (px). */
     this.half = depth / 2 + bevel;
@@ -374,6 +397,7 @@ export class Puzzle {
     const reach = Math.max(...centre.outline.map(([x]) => Math.abs(x))) * R + .35;
     this.lift = this.half + Math.hypot(reach, this.half) + R * DRAW.clear;
     this.drawLabels();
+    yield;
     this.drawSeams();
   }
 
@@ -401,9 +425,22 @@ export class Puzzle {
       c.stroke();
     });
     const image = c.getImageData(0, 0, S, S), line = channel(image, 0), glow = blurPlane(line.slice(), S, S, S * .016);
-    for (let i = 0; i < line.length; i++) image.data.set([line[i], Math.min(255, glow[i] * 2.2), 0, 255], i * 4);
+    for (let i = 0, o = 0; i < line.length; i++) {
+      image.data[o++] = line[i]; image.data[o++] = Math.min(255, glow[i] * 2.2); image.data[o++] = 0; image.data[o++] = 255;
+    }
     c.putImageData(image, 0, 0);
     this.seams.needsUpdate = true;
+  }
+
+  /** Where what `piece` is goes on its back (puzzleLabels fitLabel), or null. */
+  fit(piece) {
+    const c = this.labelCanvas.getContext('2d', TEXTURE_CANVAS);
+    const label = (piece.order < 0 ? this.layout?.heart : this.layout?.labels?.[piece.order])?.toUpperCase();
+    if (!label) return null;
+    // (Each line's width, of its size; a hair of space between the capitals.)
+    c.font = `800 100px ${bodyFace()}`;
+    c.letterSpacing = '4px';
+    return fitLabel(piece, label, row => c.measureText(row).width / 100);
   }
 
   /**
@@ -413,20 +450,15 @@ export class Puzzle {
    * (The canvas spans the coin, two radii across; only the letters' shape is used: the shader cuts them through.)
    */
   drawLabels() {
-    const canvas = this.labelCanvas, c = canvas.getContext('2d'), S = canvas.width, labels = this.layout?.labels;
+    const canvas = this.labelCanvas, c = canvas.getContext('2d', TEXTURE_CANVAS), S = canvas.width, labels = this.layout?.labels;
     c.clearRect(0, 0, S, S);
     if (!labels || !this.ground) return;
-    const body = getComputedStyle(document.documentElement).getPropertyValue('--font-body').trim() || 'sans-serif';
+    const body = bodyFace();
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillStyle = this.ground;
     this.pieces.forEach(piece => {
-      const label = (piece.order < 0 ? this.layout.heart : labels[piece.order])?.toUpperCase();
-      if (!label) return;
-      // (Each line's width, of its size; a hair of space between the capitals.)
-      c.font = `800 100px ${body}`;
-      c.letterSpacing = '4px';
-      const fitted = fitLabel(piece, label, row => c.measureText(row).width / 100);
+      const fitted = this.fit(piece);
       if (!fitted) return;
       const { rows, x, y, lean } = fitted, size = fitted.size * S / 2;
       c.font = `800 ${size.toFixed(1)}px ${body}`;
@@ -614,6 +646,7 @@ export class Puzzle {
       this.shades.remove(shade);
     });
     this.pieces = [];
+    this.making = null;
   }
 
   dispose() {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
-import { LITE, softwareGL } from '../../lib/device.js';
+import { LITE, softwareGL, TEXTURE_CANVAS } from '../../lib/device.js';
 import { hubPoint } from '../lamp/lampGeometry.js';
 import {
   PAGE_VERTEX, PAGE_FRAGMENT,
@@ -55,7 +55,7 @@ function shrink(image, width) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = Math.round(image.height * width / image.width);
-  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+  canvas.getContext('2d', TEXTURE_CANVAS).drawImage(image, 0, 0, canvas.width, canvas.height);
   return canvas;
 }
 /**
@@ -504,8 +504,8 @@ function coverGeometry() {
   s.lineTo(x0 + bevel, h - bevel);
   s.closePath();
   const base = new THREE.ExtrudeGeometry(s, { depth: thickness - 2 * bevel, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 5, curveSegments: 10 });
-  // (Coarser where the CPU draws every triangle: lib/device softwareGL.)
-  const geometry = new TessellateModifier(softwareGL() ? .18 : .09, 7).modify(base);
+  // (Coarser on a phone, and where the CPU draws every triangle: lib/device.)
+  const geometry = new TessellateModifier(LITE || softwareGL() ? .18 : .09, 7).modify(base);
   base.dispose();
   geometry.rotateX(-Math.PI / 2);
   geometry.translate(0, bevel, 0);

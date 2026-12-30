@@ -3,6 +3,7 @@ import gsap from 'gsap';
 import { WORK } from '../../content/site.js';
 import { projectTitle, projectPending } from '../../content/projectDisplay.js';
 import { reducedMotion } from '../../brand/motion.js';
+import { onScreenResize } from '../../lib/viewport.js';
 import { stage } from '../../webgl/stage/DotStage.js';
 import { hasMark } from '../../webgl/coinMarks.js';
 import RingButton from '../ui/RingButton.jsx';
@@ -47,16 +48,37 @@ export default function Work() {
   const [shownTool, setShownTool] = useState(null);
   useEffect(() => {
     stage.onTool = setShownTool;
-    // How the rope hangs (where the coin stands on it, how far it gives under it, how far it sags by itself): the
-    // tags hanging from it sag with it (Work.css .work__tool).
-    const root = rootRef.current;
-    stage.onRope = (c, dip, droop) => {
-      root.style.setProperty('--rope-c', c.toFixed(4));
-      root.style.setProperty('--rope-dip', dip.toFixed(2));
-      root.style.setProperty('--rope-droop', droop);
-    };
+    // How the rope hangs (where the coin stands on it, how far it gives under it, how far it sags by itself, how round it
+    // is once let go): the tags hanging from it sag with it.
+    stage.onRope = (c, dip, droop, loose) => { ropeRef.current = { c, dip, droop, loose }; hangRef.current(); };
     return () => { stage.onTool = null; stage.onRope = null; };
   }, []);
+  /**
+   * The tags moved with the rope: those of the project on show, and of the one it took over from while that fades. Each is
+   * put in its place itself. (As variables on the section, for CSS to work it out, every frame of the rope had the
+   * browser style all twelve projects over again, each word of them: in Safari two hundred megabytes for one bounce,
+   * and an iPhone throws a page that big away.) The sum is the rope's own: ropeDissolve ROPE_SAG.
+   */
+  const ropeRef = useRef({ c: .5, dip: 0, droop: 0, loose: 0 });
+  const shownRef = useRef([0]);
+  const hangRef = useRef(() => {});
+  hangRef.current = () => {
+    const { dip, droop, loose } = ropeRef.current, c = Math.min(.98, Math.max(.02, ropeRef.current.c));
+    for (const index of shownRef.current) {
+      const tools = toolsRef.current[index]?.children;
+      if (!tools) continue;
+      const n = Math.max(1, projects[index].tools.filter(hasMark).length);
+      for (let i = 0; i < tools.length; i++) {
+        const s = .08 + .84 * (i + .5) / n, v = Math.min(s / c, (1 - s) / (1 - c));
+        tools[i].style.translate = `-50% ${(dip * v * (1 + loose * (1 - v)) + droop * 4 * s * (1 - s)).toFixed(2)}px`;
+      }
+    }
+  };
+  const toolsRef = useRef([]);
+  useLayoutEffect(() => {
+    shownRef.current = [...new Set([active, shownRef.current[0]])];
+    hangRef.current();
+  }, [active]);
   const closeEmail = useCallback(() => setEmailAt(null), []);
   const dragRef = useRef(null);
   /** When the open book was last tapped on a touch screen: its click lifts the page out. */
@@ -97,8 +119,8 @@ export default function Work() {
     document.fonts?.ready.then(fit);
     const observer = new ResizeObserver(fit);
     root.querySelectorAll('.work__project').forEach(node => observer.observe(node));
-    window.addEventListener('resize', fit);
-    return () => { observer.disconnect(); window.removeEventListener('resize', fit); };
+    const stopResize = onScreenResize(fit);
+    return () => { observer.disconnect(); stopResize(); };
   }, []);
   useEffect(() => { stage.setLit(lit); }, [lit]);
   // A flick decides where the lamp lands: the stage says which project that is.
@@ -363,9 +385,8 @@ export default function Work() {
           flip(event.key === 'ArrowRight' ? 1 : -1);
         }
       }}>
-      <header className="work__header">
-        <h2 className="work__title work__words" id="work-title" aria-label={WORK.title}><Words text={WORK.title} /></h2>
-      </header>
+      {/* The section's name, for a screen reader's list of headings: nothing of it is shown. */}
+      <h2 className="work__title" id="work-title">{WORK.title}</h2>
 
       {/* While the book stands shut in the middle, before it opens: what is in it on one side, what to do with
           it on the other (above and below it on a narrow screen). The words rise one by one with the scroll as
@@ -396,9 +417,6 @@ export default function Work() {
           it can be picked up (Work.css). */}
       <div className="work__hold" aria-hidden="true" data-cursor="Pick it up · turn it over" data-cursor-icon="grab" {...inHand} />
       <EmailCard at={emailAt} onClose={closeEmail} />
-      {/* On a touch screen, where the open book is small: the way to lift its page out and look at it closely (a tap
-          on the book does the same). Under the book's room (Journey: --room-x, --room-bottom). */}
-      <RingButton as="button" className="work__peek" onClick={lookCloser} tabIndex={revealed ? 0 : -1} motion arrow>Look closer</RingButton>
       {viewing && <PageViewer project={projects[active]} index={active} count={count} from={viewing.from}
         onClose={() => setViewing(null)} onStep={flip} />}
 
@@ -411,7 +429,7 @@ export default function Work() {
                 the one the coin is over lit and swinging; the tools with no mark after them in words. */}
             <div className="work__made">
               <div className="work__rope" aria-hidden="true" />
-              <ul className="work__tools" aria-label="Made with" style={{ '--n': Math.max(1, project.tools.filter(hasMark).length) }}
+              <ul className="work__tools" aria-label="Made with" ref={node => { toolsRef.current[i] = node; }} style={{ '--n': Math.max(1, project.tools.filter(hasMark).length) }}
                 data-many={project.tools.filter(hasMark).length > 3}>
                 {project.tools.filter(hasMark).map((tool, n) => (
                   <li className="work__tool" key={tool} style={{ '--i': n }} data-on={active === i && shownTool === tool}>
@@ -439,6 +457,9 @@ export default function Work() {
             <span aria-hidden="true">→</span>
           </RingButton>
         </div>
+        {/* On a touch screen, where the open book is small: the way to lift its page out and look at it closely (a tap
+            on the book does the same). With the copy, clear of the book (Work.css). */}
+        <RingButton as="button" className="work__peek" onClick={lookCloser} motion arrow>Look closer</RingButton>
       </div>
     </section>
   );

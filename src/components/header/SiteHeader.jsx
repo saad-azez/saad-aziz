@@ -63,7 +63,7 @@ export default function SiteHeader({ visible, animate }) {
     };
   }, []);
 
-  // Drawn in with the hero's text: the rule from the left, then the mark, the clock and the call to action.
+  // Drawn in with the hero's text: the mark, the clock and the call to action, and the line fading in, whole, with them.
   useLayoutEffect(() => {
     if (!animate) return undefined;
     const context = gsap.context(() => {
@@ -71,12 +71,11 @@ export default function SiteHeader({ visible, animate }) {
       const rule = root.querySelector('.hero__rule--top');
       const parts = [...root.querySelectorAll('.hero__mark, .hero__nav'), clockRef.current.querySelector('.hero__meta')];
       if (reducedMotion) {
-        gsap.set(rule, { scaleX: 1 });
-        gsap.to(parts, { autoAlpha: 1, duration: .2, ease: EASE.blend });
+        gsap.to([rule, ...parts], { autoAlpha: 1, duration: .2, ease: EASE.blend });
         return;
       }
       gsap.timeline({ defaults: { ease: EASE.arrive } })
-        .fromTo(rule, { scaleX: 0 }, { scaleX: 1, duration: 1.2 }, 0)
+        .fromTo(rule, { autoAlpha: 0 }, { autoAlpha: 1, duration: .8, ease: EASE.blend }, .2)
         .fromTo(parts, { autoAlpha: 0, y: 6 }, { autoAlpha: 1, y: 0, duration: .8, stagger: .08, clearProps: 'transform' }, .2);
     }, rootRef);
     return () => context.revert();
@@ -96,7 +95,8 @@ export default function SiteHeader({ visible, animate }) {
             <a className="site-header__cv" href="/saad-aziz-cv.pdf" target="_blank" rel="noopener noreferrer" aria-label="Preview Saad Aziz’s CV (opens in a new tab)">CV</a>
             <RingButton {...sectionLink('contact')} motion arrow>Let’s talk</RingButton>
           </nav>
-          <span className="hero__rule hero__rule--top" aria-hidden="true" />
+          {/* The line: one path, drawn and bent under the clock's names by the clock (SketchClock). */}
+          <svg className="hero__rule hero__rule--top" aria-hidden="true" focusable="false"><path d="" /></svg>
         </header>
       </div>
       <div className={`site-clock${visible ? ' site-clock--visible' : ''}`} ref={clockRef}>

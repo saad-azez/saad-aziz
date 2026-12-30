@@ -26,7 +26,9 @@ const loader = startLoader({ seen: INTRO.seen });
 
 // If the rest of the site cannot be fetched, try the page once more before saying so: never a blank page behind the loader.
 const RETRIED = 'saad:load-retried';
-import('./app/start.jsx').then(({ start }) => {
+// (Started once the loader is on the screen, or it would hold up its first picture. Its files are on their way already:
+// vite.config.js, `early`.)
+loader.onShowing(() => import('./app/start.jsx').then(({ start }) => {
   try { window.sessionStorage.removeItem(RETRIED); } catch { /* storage off */ }
   start(loader);
 }).catch(() => {
@@ -41,5 +43,5 @@ import('./app/start.jsx').then(({ start }) => {
   root.textContent = "The page didn't load. Please check your connection and try again.";
   loader.ready();
   loader.onFinish(() => document.documentElement.classList.remove('is-loading'));
-});
+}));
 }

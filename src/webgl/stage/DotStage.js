@@ -16,8 +16,8 @@ import { coinTransition, splitAt, ROW, FLIGHT, CENTRE, STICK } from './coinTrans
 import { aboutTransition, aboutFaces, LINE, ABOUT_SCROLL, WHEEL } from './aboutTransition.js';
 import { markCanvas, morphField, MORPH, isDark, hasMark, COIN_SKILLS, MONOGRAM, PORTRAIT, MESH, ASCII, portraitPhoto, asciiAtlas, PORTRAIT_PLAIN, PORTRAIT_MASK } from '../coinMarks.js';
 import { startTour, stepTour, endTour, tourShown, tourFooting, stationAt, HIGH_TIME, TOSS } from './ropeTour.js';
-import { warmGently, afterLoader, siteSettled } from '../gpuWork.js';
-import { carry, carrying, wheeling } from '../../lib/smoothScroll.js';
+import { warmGently, uploadGently, afterLoader, siteSettled } from '../gpuWork.js';
+import { carry, carrying, keepPage, linking, pageHeld, pageKept, stopFlick, wheeling } from '../../lib/smoothScroll.js';
 import { perf } from '../../lib/perf.js';
 import Book, { itemAt, ringSize, VIEW, PAGE_ASPECT, COVER_LIFT, BOOK as MAKE } from './Book.js';
 import { coverColours, COVER_STICKER } from './bookCovers.js';
@@ -26,7 +26,8 @@ import Stickers from './journal/Stickers.js';
 import { JOURNAL } from '../../content/journal.js';
 import { landing, stepSpring } from './leafMotion.js';
 import { viewHeight } from '../../lib/viewport.js';
-import { pixelRatio } from '../../lib/device.js';
+import { LITE, pixelRatio } from '../../lib/device.js';
+import DrawnState from '../drawnState.js';
 import { clamp, mix } from '../../lib/math.js';
 import { recoverContext } from '../contextRecovery.js';
 import { onParallax, aim, FOV, lensDistance } from '../../lib/parallax.js';
@@ -60,12 +61,11 @@ const SCROLL_PACE = { ROPE: .65, ZOOM: .72, HOLD: 0, SHUT: .8, RECEDE: .55, GAP:
  * The hop between the rope and the about's card (stepHop), by the clock, not
  * the scroll: a jump scrubbed by a mouse wheel stalls in mid-air or is over in
  * a blink. The moment the reader scrolls past the end of the work, the coin
- * takes `time` s to go: crouched into the rope for the first `crouch` of it
- * (the rope sagging `sag` px more under it), then off, the rope snapping back
- * and wobbling out (`recoil`: its frequency /s and damping /s), over in an arc
+ * takes `time` s to go, off the rope as off a trampoline (TRAMPOLINE), over in an arc
  * (`height`, of a screen) turning end over end and growing, into wherever its
  * place on the card is by then, landing squashed (the last `land` of it).
- * Scrolled back above the about, it hops back onto the rope the same way.
+ * Scrolled back above the about, it crouches where it is (the first `crouch` of it) and hops back onto the rope, which
+ * takes it and throws it about a little before it stands still.
  * The jump waits for the coin to be standing on a tag, `settled` s after it
  * landed there (hopDue), so it always leaves from that spot and comes back to it.
  * So that it need not wait long, it is not tossed on along the rope while the
@@ -78,11 +78,38 @@ const SCROLL_PACE = { ROPE: .65, ZOOM: .72, HOLD: 0, SHUT: .8, RECEDE: .55, GAP:
  * show (`wheel`: how far up it is to go, and under what it goes back, scrolled up), the coin is off and takes the page
  * with it, so it lands as its place arrives; and the same back up. The page never stops for it, and a reader who
  * turns the wheel back has it at once, the coin turning back too.
- * Moved any other way (a finger, the keys, the rope, a link passing through) the page is left alone (`hand`: the
- * same two), and the coin follows its place wherever that is; still below the screen, it waits for it at the foot
- * of the screen, `peek` of its radius inside.
+ * Moved any other way (a finger, the keys, the rope), the two sections are one step of the page (stepPassage): let go of
+ * anywhere between them, the page goes on by itself to one or the other, and the coin with it, the same.
  */
-const HOP = { wheel: [.02, .98], hand: [.18, .42], near: .6, coming: 250, time: .95, crouch: .16, sag: 24, recoil: [2.3, 5], height: .26, land: .13, settled: .03, hurry: 2.2, ring: .5, peek: .55 };
+const HOP = { wheel: [.02, .98], near: .6, coming: 250, time: .95, crouch: .16, height: .26, land: .13, settled: .03, hurry: 2.2, ring: .5, peek: .55 };
+
+/**
+ * The rope as the coin's trampoline, for the hop. Over the first `press` of the hop the coin drives it down (for `down`
+ * of that) to `deep` of the coin's radius (px, between `least` and `most`), and it throws the coin back up, faster and
+ * faster, letting go of it as it passes its own line; `kick` of that speed carries it on up past the line, and it rings
+ * out on its own spring (`ring`: its frequency /s and damping /s). That is always by the clock, whatever the coin or the
+ * scroll does meanwhile, so it never hangs half way. (On a wheel the coin keeps the page's own speed, `along` so much of
+ * its flight.) The coin coming back down onto it drives it down at `impact` radii/s
+ * (ropeTour takes it from there).
+ */
+const TRAMPOLINE = { press: .25, down: .5, deep: 1.25, least: 30, most: 52, kick: .8, ring: [2.9, 3.4], along: .5, impact: 15 };
+
+/**
+ * The page's step between the work and the about (stepPassage): it takes `time` s for the whole of the way, and never
+ * less than `least`; it goes on the way it was moving if that was faster than `flick` px/ms, else on to the other
+ * section if it had come `far` of the way there, else back. Moved by anything but a finger, once it has been still `still` ms.
+ * Moving slower than that, it is left to go on, for `slow` ms at most, then taken the way it goes.
+ * Once there, a move of less than `off` of the way in the first `settle` ms is Safari catching up, not the reader.
+ */
+const PASSAGE = { time: .95, least: .62, flick: .12, far: .1, still: 160, settle: 200, off: .03, slow: 350 };
+/** How far out from its middle the contact's coin is copied, with its pieces out (of its radius): takeStill. */
+const STILL = 1.6;
+/** How long the page has been still before it is (ms). */
+const STILL_AFTER = 180;
+/** How many frames behind the page, on a touch screen, what is drawn here is seen: stepContact. */
+const HANDED = 2;
+/** Whether the page is moved by a finger. */
+const TOUCH = LITE && !reducedMotion;
 
 export const SCROLL = {
   /** The rope leaving the word to become the scrollbar, before anything else moves. */
@@ -141,16 +168,18 @@ const NEAR = { most: .16, times: 2.5 };
  * The shut book in the hand (k 1 → 2): how far it turns per px dragged
  * (across, and up and down), how far it tips at most, how fast it may spin,
  * how quickly a spin dies away, and the spring that brings it to rest square
- * on a cover (and level) once it has slowed. Left turned away, it turns back
- * to face the reader by itself (`rest`: its turn and tip, front cover on) once
- * it has been let alone for `idle` seconds, or at once when the reader scrolls
- * on; that turn is a spring (`face`: rad/s, damping), and `square` is how near
- * it must be (rad) before the book will open. Where on the way (k) it opens,
+ * on a cover (and level) once it has slowed. Let alone for `idle` seconds, it
+ * comes square on whichever cover it was left nearer to, front or back, and
+ * stays on it (`rest`: its turn and tip, front cover on). Only when the reader
+ * scrolls on (`onward`, of the way k: more than the page stirring under a
+ * finger) does it turn to its front cover, to open; that turn is a spring
+ * (`face`: rad/s, damping), and `square` is how near it must be (rad) before
+ * the book will open. Where on the way (k) it opens,
  * and how far it takes to turn from standing to the open book's angle.
  */
 const HOLD = {
   perPx: .0085, tipPerPx: .005, tip: .6, fastest: 9, friction: 3.4, omega: 5.5, zeta: .82,
-  rest: { yaw: -.28, tip: -.08 }, idle: 3, face: [6.5, .86], square: .04,
+  rest: { yaw: -.28, tip: -.08 }, idle: 3, onward: .04, face: [6.5, .86], square: .04,
 };
 const OPEN = { at: 2, turn: .35 };
 /** The coin flicked off the cover as the book opens: how high it arcs (px over its way), and how many flips. */
@@ -168,9 +197,24 @@ const LIFT = { height: 170, flips: 1 };
  * seconds to see them land, the book may open, as the reader scrolls on
  * (gateK, GATE).
  */
-const ESCAPE = { struggle: 1.6, slide: .06, pop: 4.5, popTime: .7, grow: .45, settle: .9 };
+const ESCAPE = { struggle: 1.6, slide: .06, pop: 4.5, popTime: .7, grow: .45, settle: .5 };
 /** Once the coin is out, how long (s) the book takes to catch up with a scroll that went back up past it meanwhile. */
 const UNLOCK = .6;
+/**
+ * The page having waited at the shut book (stepWait), it goes on by itself to the project, over `time` s: the book
+ * eases open over the first `book` of it, slowing as its covers come down, and the project's copy comes in after it,
+ * from `copy` of it on, before the book has quite stopped. (Run straight through on one curve, the book was open in
+ * three quarters of a second and going its fastest as it landed: it slammed.)
+ */
+const ONWARD = { time: 3.2, book: .66, copy: .6 };
+/**
+ * The most the way (k) goes in a second while the book opens under the reader's scroll: as fast as it goes by itself at
+ * its fastest. Scrolled faster than that, a flick had it open in a tenth of a second: it opens by itself instead (rushed).
+ */
+const OPEN_PACE = 1.5 * .5 / (ONWARD.time * ONWARD.book);
+/** How far on the way (k) it is from the shut book (0) to the project in (1), at `t` (0 → 1) of ONWARD.time. */
+const onward = t => BOOK.open * smoothStep(clamp(t / ONWARD.book, 0, 1))
+  + (1 - BOOK.open) * smoothStep(clamp((t - ONWARD.copy) / (1 - ONWARD.copy), 0, 1));
 /** The end of the way (k): the book open, the project in. */
 const K_END = 3;
 /**
@@ -211,6 +255,8 @@ const TIGHTROPE = {
 const WIPE = { time: .55 };
 /** How far the copy rises as it comes in (px; Work.css .work__copy), for the rope to rise with it. */
 const COPY_RISE = 22;
+/** The rope lets go of its posts from when its line is this far below the top of the screen (px), over this much more scroll. */
+const LANE_OFF = { from: -50, over: 90 };
 /** Half the rope's thickness on the screen (px; RopeScrollbar DIAMETER), for the coin to stand on top of it. */
 const ROPE_HALF = 2;
 /** The fastest the coin goes between the book, the rope and the about on its way back (screens' heights a second): easeOver. */
@@ -283,6 +329,8 @@ const CARD_TURN = { wait: 0, time: .7 };
  * is formed (rad/px), and its outer radius at radius 1 (Band: so the ring is as big as its place).
  */
 const BAND = { turn: .0016, outer: 1.04 };
+/** What says where the reader's hand is (handleHand). */
+const HAND_EVENTS = ['pointermove', 'pointerleave', 'touchstart', 'touchmove', 'touchend', 'touchcancel'];
 /** The ring at rest: how it is turned (rad, about y, then x, then z: its opening to the left, leaning right), and round its axis. */
 const BAND_POSE = { euler: [-.32, 1.18, -.5], spin: .4 };
 /**
@@ -452,6 +500,7 @@ void main() {
 }
 `;
 
+const smoothStep = t => t * t * (3 - 2 * t);
 const smootherStep = t => t ** 3 * (t * (t * 6 - 15) + 10);
 
 class DotStage {
@@ -499,7 +548,7 @@ class DotStage {
      * how far the rope gives under it (px) and how fast, and how far the rope sags by itself (RopeScrollbar and
      * components/work read it: the rope and the tags hanging from it sag together).
      */
-    this.walk = { c: .5, v: 0, dip: 0, dipV: 0, droop: TIGHTROPE.droop, n: 0 };
+    this.walk = { c: .5, v: 0, dip: 0, dipV: 0, droop: TIGHTROPE.droop, loose: 0, n: 0 };
     this.masks = new Map();
     this.lastScroll = -1;
     this.renderUntil = 0;
@@ -508,6 +557,9 @@ class DotStage {
     this.handlePointer = this.handlePointer.bind(this);
     /** Where the reader's pointer is on the screen (px): the light the book's covers and stickers catch. */
     this.pointer = { x: window.innerWidth * .7, y: window.innerHeight * .25 };
+    /** The reader's hand on the screen just now, for the ring's inscription: `{ x, y, finger }` (px); null, none. */
+    this.hand = null;
+    this.handleHand = this.handleHand.bind(this);
     /**
      * The about (components/about), once measured; how far its screen has come up (0 → 1); and the coin there:
      * whether it is, where it stood on the rope when it jumped, what it was showing, and its lean toward the pointer.
@@ -536,7 +588,8 @@ class DotStage {
   mount(canvas) {
     if (this.renderer) return true;
     try {
-      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      // (The stencil: which sticker of a pile a pixel belongs to, journal/Stickers.)
+      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, stencil: true });
       perf.renderer('stage', this.renderer);
     } catch {
       return false;
@@ -565,7 +618,8 @@ class DotStage {
     // The book, its covers plain.
     // The book: its covers the journal (written on, with stickers to peel), drawn again once its fonts and pictures are in.
     const onChange = () => { this.renderUntil = performance.now() + 100; };
-    this.book = new Book(this.palette, { colours: coverColours(), art: makeJournalCovers(onChange), stickers: options => new Stickers({ ...options, list: JOURNAL.stickers }), onChange });
+    const onPicture = () => { onChange(); this.uploadAhead(); };
+    this.book = new Book(this.palette, { colours: coverColours(), art: makeJournalCovers(onPicture), stickers: options => new Stickers({ ...options, list: JOURNAL.stickers, onPicture }), onChange });
     this.workScene.add(this.book.group);
     this.ropebar = new RopeScrollbar(this);
     this.stopScheme = onSchemeChange(() => {
@@ -574,7 +628,12 @@ class DotStage {
     });
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('quality', this.handleResize);
+    // Back to the page: drawn again, for a phone that let go of the picture meanwhile (at rest nothing else would: renderIfChanged).
+    this.handleReturn = () => { if (!document.hidden) this.renderUntil = performance.now() + 200; };
+    document.addEventListener('visibilitychange', this.handleReturn);
+    window.addEventListener('pageshow', this.handleReturn);
     window.addEventListener('pointermove', this.handlePointer, { passive: true });
+    HAND_EVENTS.forEach(type => document.addEventListener(type, this.handleHand, { passive: true }));
     // The page's parallax: drawn again on each step of it (the camera is aimed as it is drawn: aimCamera).
     this.stopParallax = onParallax(() => { this.renderUntil = Math.max(this.renderUntil ?? 0, performance.now() + 34); });
     // A context the browser took away and gave back: lay the canvas out again and draw it (contextRecovery.js).
@@ -598,7 +657,10 @@ class DotStage {
     gsap.ticker.remove(this.tick);
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('quality', this.handleResize);
+    document.removeEventListener('visibilitychange', this.handleReturn);
+    window.removeEventListener('pageshow', this.handleReturn);
     window.removeEventListener('pointermove', this.handlePointer);
+    HAND_EVENTS.forEach(type => document.removeEventListener(type, this.handleHand));
     this.stopParallax?.();
     this.stopRecovery?.();
     this.stopScheme();
@@ -640,12 +702,28 @@ class DotStage {
     if (this.coin) this.fitCoin(scene);
   }
 
+  /** Fetch the book's pictures; each is drawn, and sent to the GPU, as it comes. */
+  loadBook() {
+    this.book?.load(() => { this.renderUntil = performance.now() + 100; this.uploadAhead(); });
+  }
+
+  /** Something on the book, or a mark on the coin, has been drawn: sent to the GPU before it is on screen (gpuWork uploadGently). */
+  uploadAhead() {
+    if (this.uploadDue) return;
+    this.uploadDue = true;
+    // (Once for all that are drawn by then.)
+    afterLoader(() => {
+      this.uploadDue = false;
+      if (this.renderer) uploadGently(this.renderer, this.book?.group, [...(this.book?.textures ?? []), ...this.masks.values()]);
+    }, 'pictures drawn', true);
+  }
+
   /** The wordmark's entrance has finished; the dot is on its stem and may leave. */
   heroAtRest() {
     this.heroRest = true;
     // The opening is over: the work held back for it may start (gpuWork.afterLoader).
     siteSettled();
-    this.book?.load(() => { this.renderUntil = performance.now() + 100; });
+    this.loadBook();
   }
 
   /**
@@ -665,11 +743,11 @@ class DotStage {
     COIN_SKILLS.forEach(skill => this.maskFor(skill));
     work.projects.forEach((project, i) => this.projectTools(i).forEach(tool => this.maskFor(tool)));
     this.book.setProjects(work.projects);
-    if (this.heroRest) this.book.load(() => { this.renderUntil = performance.now() + 100; });
+    if (this.heroRest) this.loadBook();
     const room = work.stage;
     // Its drawing code is compiled once, while nothing moves.
     // (Not before the loader has gone: the book is not on the first screen, and compiling it would stall the loader.)
-    if (!this.bookWarm) { this.bookWarm = true; afterLoader(() => this.warm(this.workScene, this.book?.group), 'book shaders'); }
+    if (!this.bookWarm) { this.bookWarm = true; afterLoader(() => this.warm(this.workScene, this.book?.group), 'book shaders', true); }
     this.renderUntil = performance.now() + 200;
   }
 
@@ -682,6 +760,7 @@ class DotStage {
    */
   setAbout(about) {
     this.about = about;
+    setSectionLanding('about', about ? () => this.about?.top ?? null : null);
     this.aboutKey = null;
     if (!this.renderer || !about) return;
     // What is engraved round the ring the coin becomes, after the process (stepBand).
@@ -771,7 +850,7 @@ class DotStage {
       }
     }
     // (`stay`: the jump into the about is waiting for it, or soon will be, so it is not tossed on: hopDue.)
-    return { project, tools: this.projectTools(project), ready, auto: this.autoplay, stay: Boolean(this.hop.want) || this.nearAbout() };
+    return { project, tools: this.projectTools(project), ready, auto: this.autoplay, stay: Boolean(this.hop.want) || (TOUCH ? this.aboutEnter > 0 : this.nearAbout()) };
   }
 
   /* ----- the book in the hand ------------------------------------- */
@@ -801,6 +880,7 @@ class DotStage {
   dragMove(px, dx = 0, dy = 0) {
     if (this.holding) {
       const hold = this.hold;
+      hold.square = null;
       hold.yaw += dx * HOLD.perPx;
       hold.tip = clamp(hold.tip + dy * HOLD.tipPerPx, -HOLD.tip, HOLD.tip);
       this.renderUntil = performance.now() + 100;
@@ -988,9 +1068,11 @@ class DotStage {
    * waits there, shut, for them to come on again.
    */
   gateK(kRaw, dt) {
+    // Opening by itself, having waited: by the clock (stepWait), finer than the page's whole pixels.
+    if (this.wait?.opening) { this.gate = this.unlock = null; return this.wait.k; }
     // The coin fighting its way out from under the stickers: the book stays where it is, shut, whichever way the
     // reader scrolls, until it is out and they are home (stepEscape).
-    if (this.escape && !this.escape.done && !reducedMotion) { this.gate = { from: Math.max(OPEN.at, kRaw), wait: 0, auto: 0 }; return OPEN.at; }
+    if (this.escape && !this.escape.done && !reducedMotion) { this.gate = { from: Math.max(OPEN.at, kRaw), wait: 0, auto: 0 }; return this.escape.at; }
     // Let go with the scroll gone back up past the book meanwhile: it eases back to where the scroll is (UNLOCK s).
     const unlock = this.unlock;
     if (unlock && kRaw < OPEN.at && !reducedMotion) {
@@ -1004,14 +1086,29 @@ class DotStage {
     if (kRaw <= OPEN.at || reducedMotion) { this.gate = null; return kRaw; }
     if (this.holdingShut()) { this.gate = { from: kRaw, wait: 0, auto: 0 }; return OPEN.at; }
     const gate = this.gate;
-    if (!gate) return kRaw;
+    if (!gate) return this.rushed(kRaw, dt);
     gate.from = Math.max(OPEN.at, Math.min(gate.from, kRaw));
     const room = K_END - gate.from;
-    if (room > GATE.room) return Math.min(K_END, OPEN.at + (kRaw - gate.from) / room * (K_END - OPEN.at));
+    if (room > GATE.room) return this.rushed(Math.min(K_END, OPEN.at + (kRaw - gate.from) / room * (K_END - OPEN.at)), dt);
     gate.wait += dt;
     if (gate.wait < GATE.wait) return OPEN.at;
     gate.auto = Math.min(1, gate.auto + dt / GATE.open);
     return OPEN.at + smootherStep(gate.auto) * (K_END - OPEN.at);
+  }
+
+  /**
+   * The way the scroll would have (k), or, scrolled on through the book's opening faster than it should open
+   * (OPEN_PACE), where it is: from there it opens by itself at its own pace, the page with it (stepWait). A slow scroll
+   * still opens it by hand. (Not for a link, the rope or a jump down the page, which only pass by.)
+   */
+  rushed(k, dt) {
+    const from = this.k, moved = this.scrolled ?? 0;
+    if (moved <= 0 || moved > this.work.vh / 2 || from < 1.5 || from >= OPEN.at + BOOK.open || this.aboutEnter > 0) return k;
+    if (linking() || this.ropebar?.dragging || k - Math.max(OPEN.at, from) <= OPEN_PACE * Math.max(dt, 1 / 120)) return k;
+    let t = 0;
+    while (t < ONWARD.book && OPEN.at + onward(t) * (K_END - OPEN.at) < from) t += .002;
+    this.wait = { down: true, opening: true, from: Math.min(OPEN.at, from), t, at: performance.now(), k: from };
+    return from;
   }
 
   /**
@@ -1035,7 +1132,7 @@ class DotStage {
       // (and not while one is still in the hand).
       const shut = this.pose?.onBook && this.pose.stick >= .999 && (this.openDrawn ?? 0) < .02;
       if (!shut || stickers.drag || Math.abs(this.scrolled ?? 0) < .5 || !stickers.coinTrapped()) return;
-      this.escape = { trapped: true, free: false, since: now, freeAt: 0, done: false };
+      this.escape = { trapped: true, free: false, since: now, freeAt: 0, done: false, at: Math.min(OPEN.at, this.k) };
     }
     const escape = this.escape;
     if (escape.free && !escape.done && !stickers.flying && now - escape.freeAt > (ESCAPE.popTime + ESCAPE.settle) * 1000) escape.done = true;
@@ -1053,6 +1150,57 @@ class DotStage {
       stickers.coinJolt = now;
       stickers.scatter();
     }
+  }
+
+  /**
+   * The page waits at the shut book for as long as the book has to stay shut and the reader is scrolling on: the coin
+   * breaking out from under the stickers (stepEscape), the book turning back to its front cover. The work is pinned
+   * there, so nothing is seen to stop; left to run on, one swipe had the about on the screen while the coin was still
+   * fighting, and the projects were never seen. Then the scroll that was on its way goes on by itself: the book eases
+   * open, and the page comes to rest with the project in (ONWARD). Until the book is open the page is still kept, so
+   * another swipe cannot throw it open; from there the page is carried on, and is the reader's again. Scrolling up, it
+   * is only let go.
+   */
+  stepWait(scroll) {
+    const wait = this.wait, moved = this.scrolled ?? 0;
+    if (!wait) {
+      if (reducedMotion || !moved || this.aboutEnter > 0 || linking() || this.ropebar?.dragging) return;
+      const fighting = this.escape && !this.escape.done, turning = this.kRaw > OPEN.at && (this.openDrawn ?? 0) < .02 && !this.bookFacing();
+      if (!fighting && !turning) return;
+      // Where it was before this scroll took it, or at the shut book.
+      this.wait = { top: Math.min(scroll - moved, this.workLanding()), down: moved > 0 };
+      this.hold.facing = true;
+      keepPage(this.wait.top);
+      return;
+    }
+    // (A link has taken the page. Not yet kept: it has only just begun, rushed.)
+    if (!pageKept() && (wait.kept ?? !wait.opening)) { this.wait = null; return; }
+    if (!wait.opening && ((this.escape && !this.escape.done) || !this.bookFacing())) {
+      // (Another swipe takes the book in the hand for a moment, and tips it: let go, it squares up again at once, not
+      // after the while it is left as it was turned, HOLD.idle.)
+      if (!this.hold.held) this.hold.facing = true;
+      keepPage(wait.top);
+      return;
+    }
+    if (!wait.down) { this.wait = null; keepPage(null); return; }
+    const now = performance.now(), { top, vh } = this.work;
+    const end = Math.round(top + (SCROLL.ROPE + SCROLL.ZOOM + SCROLL.HOLD + SCROLL.SHUT + SCROLL.RECEDE) * vh + SCROLL.START + 2);
+    if (!wait.opening) Object.assign(wait, { opening: true, from: Math.min(OPEN.at, this.k), t: 0, at: now });
+    wait.t = Math.min(ONWARD.book, wait.t + Math.min(now - wait.at, 50) / 1000 / ONWARD.time);
+    wait.at = now;
+    wait.kept = true;
+    // (From wherever it stood shut, a little short of where it opens, up to there meanwhile.)
+    const short = (OPEN.at - wait.from) * (1 - smoothStep(clamp(wait.t / .15, 0, 1)));
+    wait.k = OPEN.at + onward(wait.t) * (K_END - OPEN.at) - short;
+    // The page where `progress` has that k.
+    const past = wait.k - OPEN.at, opens = end - 2 - (K_END - OPEN.at) * SCROLL.RECEDE * vh;
+    keepPage(Math.round(opens + past * (past < 0 ? SCROLL.SHUT : SCROLL.RECEDE) * vh));
+    if (wait.t < ONWARD.book) return;
+    // Open: the rest of the way on the same curve, the page let go.
+    this.wait = null;
+    keepPage(null);
+    const gone = onward(ONWARD.book), left = 1 - ONWARD.book;
+    carry(end, ONWARD.time * left, t => (onward(ONWARD.book + t * left) - gone) / (1 - gone));
   }
 
   /** Whether the coin is on the rope in the copy: the rope there, and the coin landed on it. */
@@ -1095,10 +1243,18 @@ class DotStage {
     return moving;
   }
 
+  /** How far the rope's lane has gone off the top of the screen, posts and tags and all (0 → 1), over its last stretch. */
+  laneGone(scroll) {
+    const line = this.ropeLine();
+    if (!line) return 1;
+    return smootherStep(clamp((LANE_OFF.from - line.y - this.pinOffset(scroll)) / LANE_OFF.over, 0, 1));
+  }
+
   /** How far the rope hangs below its line at `s` along it (0 → 1, px): ropeDissolve's ROPE_SAG. */
   sagAt(s) {
     const { dip, droop } = this.walk, c = clamp(this.walk.c, .02, .98);
-    return dip * Math.min(s / c, (1 - s) / (1 - c)) + droop * 4 * s * (1 - s);
+    const v = Math.min(s / c, (1 - s) / (1 - c));
+    return dip * v * (1 + this.walk.loose * (1 - v)) + droop * 4 * s * (1 - s);
   }
 
   /** Where along the rope (0 → 1) the tag of the `i`th of `count` tools hangs: evenly, clear of the posts (Work.css .work__tool). */
@@ -1137,7 +1293,7 @@ class DotStage {
    */
   balance(dt, scroll) {
     const tour = this.tour, walk = this.walk, coin = this.coin;
-    Object.assign(walk, { c: tour.rope.c, dip: tour.rope.dip, v: 0, dipV: 0 });
+    Object.assign(walk, { c: tour.rope.c, dip: tour.rope.dip, v: 0, dipV: 0, loose: 0 });
     const line = this.ropeLine(), span = line.x1 - line.x0, r = this.dot.r, spring = this.balanceLean;
     const time = performance.now() / 1000;
     const sway = tour.phase === 'air' ? 0 : (Math.sin(time * 1.7) * .6 + Math.sin(time * 3.1 + 1) * .4) * TIGHTROPE.sway;
@@ -1174,6 +1330,9 @@ class DotStage {
    */
   startRope(tool) {
     const tour = startTour(this.active, this.coinTools(), this.seatAt(), tool, reducedMotion ? TIGHTROPE.weight : this.walk.dip);
+    // (Back from the about: it comes down on the rope as hard as it left it.)
+    if (this.hop.dropped && !reducedMotion) tour.rope.v = TRAMPOLINE.impact * this.dot.r;
+    this.hop.dropped = false;
     tour.base = mod(Math.round(this.turn.land / Math.PI), 2);
     tour.clock = performance.now();
     this.balanceLean = { a: 0, v: 0 };
@@ -1232,20 +1391,61 @@ class DotStage {
   }
 
   /** Off the rope: it stands empty, sagging by itself; the coin lands at its place on it (seatAt). */
-  restRope() {
+  restRope(dt) {
     const walk = this.walk, c = this.seatAt();
+    // (The hop has the rope while the coin is between it and the card; and it rings out, once the coin is there.)
+    if (this.hop.phase === 'up' || this.hop.phase === 'down') return false;
+    // (Come back to the rope but not to stand on it, gone on up past it: that landing never was.)
+    this.hop.dropped = false;
+    if (this.ringRope(dt)) return true;
     if (walk.dip === 0 && walk.c === c && walk.dipV === 0) return false;
-    Object.assign(walk, { c, v: 0, dip: 0, dipV: 0 });
+    Object.assign(walk, { c, v: 0, dip: 0, dipV: 0, loose: 0 });
     return true;
+  }
+
+  /** The rope let go of by the coin (throwRope), ringing out on its own spring (TRAMPOLINE ring). Returns whether it still is. */
+  ringRope(dt) {
+    const walk = this.walk;
+    if (!walk.loose || reducedMotion) return false;
+    const [hz, damping] = TRAMPOLINE.ring, w = TAU * hz, steps = Math.max(1, Math.ceil(dt * 240)), h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      walk.dipV -= (w * w * walk.dip + 2 * damping * walk.dipV) * h;
+      walk.dip += walk.dipV * h;
+    }
+    if (Math.abs(walk.dip) > .15 || Math.abs(walk.dipV) > 3) return true;
+    Object.assign(walk, { dip: 0, dipV: 0, loose: 0 });
+    return false;
+  }
+
+  /**
+   * The rope throwing the coin into the about, `t` of the way through the hop (TRAMPOLINE): driven down under it, then
+   * back up with it to its own line. Returns how far down it is, and how squashed the coin is into it (0 → 1); null once
+   * it has let go of the coin, when it is left to ring out.
+   */
+  throwRope(dt, t, c, r) {
+    const walk = this.walk, { press, down, deep, least, most, kick } = TRAMPOLINE, bottom = press * down;
+    const low = clamp(r * deep, least, most);
+    if (t < press) {
+      if (this.hop.pressed == null) this.hop.pressed = walk.dip;
+      const up = clamp((t - bottom) / (press - bottom), 0, 1), k = smootherStep(clamp(t / bottom, 0, 1));
+      Object.assign(walk, { c, dip: t < bottom ? mix(this.hop.pressed, low, k) : low * (1 - up * up), dipV: 0, loose: 0 });
+      return { dip: walk.dip, squash: t < bottom ? k : 1 - up * up };
+    }
+    if (this.hop.pressed != null) {
+      this.hop.pressed = null;
+      Object.assign(walk, { c, dip: 0, dipV: -kick * 2 * low / ((press - bottom) * (this.hop.time ?? HOP.time)), loose: 1 });
+    }
+    this.ringRope(dt);
+    return null;
   }
 
   /** Tell components/work how the rope hangs (stage.onRope: where the coin stands on it, how far it gives, how far it sags), when that changes. */
   reportRope() {
-    const { c, dip, droop } = this.walk;
-    const key = `${c.toFixed(4)}|${dip.toFixed(2)}|${droop}`;
+    const { c, dip, droop, loose } = this.walk;
+    const key = `${c.toFixed(4)}|${dip.toFixed(2)}|${droop}|${loose}`;
     if (key === this.ropeReported) return;
     this.ropeReported = key;
-    this.onRope?.(c, dip, droop);
+    this.onRope?.(c, dip, droop, loose);
   }
 
   /** Whether the book is standing shut in view, to be picked up and turned (not yet opened by the scroll). */
@@ -1254,6 +1454,19 @@ class DotStage {
     this.pointer.x = event.clientX;
     this.pointer.y = event.clientY;
     if (this.book?.group.visible) this.renderUntil = performance.now() + 60;
+  }
+
+  /**
+   * Where the reader's hand is (stepBand: the ring's inscription lights under it). A mouse, wherever it is over the page;
+   * a finger, while it is down: by its touches, which go on as it scrolls the page, when its pointer has been taken away.
+   */
+  handleHand(event) {
+    if (event.touches) {
+      const touch = event.touches[0];
+      this.hand = touch ? { x: touch.clientX, y: touch.clientY, finger: true } : null;
+    } else if (event.pointerType !== 'touch') {
+      this.hand = event.type === 'pointerleave' ? null : { x: event.clientX, y: event.clientY, finger: false };
+    }
   }
 
   /* ----- the stickers ----------------------------------------------- */
@@ -1320,15 +1533,17 @@ class DotStage {
     const hold = this.hold;
     // Where the scroll was when it was last looked at: the reader scrolling on is a sign to straighten it.
     // (The scroll's own way: the book's waits for it to face the reader.)
-    const scrolled = hold.kAt != null && Math.abs(this.kRaw - hold.kAt) > 1e-3;
-    hold.kAt = this.kRaw;
-    if (hold.held) { hold.idle = 0; hold.facing = false; return true; }
+    if (hold.held) { Object.assign(hold, { idle: 0, facing: false, square: null, kAt: this.kRaw }); return true; }
+    // A sticker in the hand: the reader is busy with this cover, and it stays put.
+    if (this.book?.stickers?.drag) { Object.assign(hold, { idle: 0, kAt: this.kRaw }); if (!hold.facing) return true; }
     hold.idle = (hold.idle ?? 0) + dt;
-    // Left turned away (let alone a while, or the reader scrolling on): it turns back to face the reader, front
-    // cover on, the nearest way round, so the coin on it is seen and the book opens toward them.
-    if (scrolled || hold.idle > HOLD.idle) hold.facing = true;
-    if (hold.facing) {
-      const yaw = HOLD.rest.yaw + TAU * Math.round((hold.yaw - HOLD.rest.yaw) / TAU);
+    // The reader scrolling on: it turns back to face them, front cover on, the nearest way round, so the coin on it is
+    // seen and the book opens toward them.
+    if (Math.abs(this.kRaw - (hold.kAt ??= this.kRaw)) > HOLD.onward) hold.facing = true;
+    // Let alone a while: square on the cover it was left on, whichever that is.
+    else if (hold.idle > HOLD.idle && hold.square == null) hold.square = Math.round((hold.yaw - HOLD.rest.yaw) / Math.PI) * Math.PI;
+    if (hold.facing || hold.square != null) {
+      const yaw = HOLD.rest.yaw + (hold.facing ? TAU * Math.round((hold.yaw - HOLD.rest.yaw) / TAU) : hold.square);
       if (reducedMotion) Object.assign(hold, { yaw, tip: HOLD.rest.tip, vYaw: 0, vTip: 0 });
       const [w, z] = HOLD.face, steps = Math.max(1, Math.ceil(dt * 240)), h = dt / steps;
       for (let i = 0; i < steps; i++) {
@@ -1366,7 +1581,9 @@ class DotStage {
   stepLeaf(dt) {
     const leaf = this.leaf;
     // On its own: from rest, a step at a time, round and round, each once the coin has been along the page's tools.
-    if (this.autoplay && this.leafMode === 'rest' && this.turnDue(dt)) {
+    // (Not once it has gone up off the screen: each project brought on is drawn and written out again, and a page being
+    // scrolled far below it stood still for that, every few seconds.)
+    if (this.autoplay && !this.workGone() && this.leafMode === 'rest' && this.turnDue(dt)) {
       this.spin = this.nextStep(Math.round(leaf.at));
       this.leafMode = 'spin';
     }
@@ -1463,6 +1680,7 @@ class DotStage {
     this.band?.paint(this.palette);
     this.medal?.paint(this.palette);
     this.medalKey = null;
+    this.dropStill();
     this.puzzle?.paint(this.palette);
     this.renderUntil = performance.now() + 100;
   }
@@ -1693,6 +1911,7 @@ class DotStage {
     markCanvas(tool, dark, () => {
       texture.needsUpdate = true;
       this.renderUntil = performance.now() + 100;
+      this.uploadAhead();
     });
     return texture;
   }
@@ -1930,6 +2149,8 @@ class DotStage {
   stepBook(dt, scroll) {
     const room = this.work.stage, group = this.book.group;
     if (!room) { group.visible = false; return false; }
+    // (Far above the screen and at rest: left as it is, its paper not worked out again for no one.)
+    if (this.bookAway() && this.leafMode === 'rest' && -this.pinOffset(scroll) > this.work.vh * 1.5 && !this.hold.held) return false;
     // Nowhere to be seen until the coin is in the middle of the screen; then it flies up into view.
     group.visible = this.k >= FLIGHT[0];
     // The way in and out, with the scroll: it opens (the pages flipping over
@@ -2104,7 +2325,8 @@ class DotStage {
     const key = [room.x, room.y, room.w, room.h, W, H].map(Math.round).join('|');
     if (this.bookFit?.key === key) return this.bookFit;
     const most = Math.min(room.w * BOOK.width, room.h * BOOK.height * .5 * PAGE_ASPECT);
-    const pad = Math.max(8, Math.min(room.w, room.h) * .03);
+    // (In a low room, a phone's, next to none: the room is kept clear of the copy as it is, and the book is small.)
+    const pad = room.h < 260 ? 2 : Math.max(8, Math.min(room.w, room.h) * .03);
     const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(VIEW.pitch, VIEW.yaw, VIEW.roll));
     const matrix = new THREE.Matrix4(), point = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
     let width = most, dx = 0, dy = 0;
@@ -2165,7 +2387,7 @@ class DotStage {
     return this.k !== was;
   }
 
-  /** The book, the coin, then the rope over them, each with a fresh depth buffer. */
+  /** The book, the coin, then the rope over them (or, in the hop, the coin over the rope), each with a fresh depth buffer. */
   /**
    * The camera, from in front of the middle of the screen, turned round it a little toward the pointer (lib/parallax):
    * the whole stage (the book, the coin wherever it is, the puzzle) is seen from that angle. The plane z = 0 still
@@ -2176,6 +2398,33 @@ class DotStage {
     aim(this.camera, this.cameraPivot, this.distance);
   }
 
+  /** Draw, unless the canvas already shows just this (drawnState): the steps ask for as long as they are on the screen. */
+  renderIfChanged() {
+    this.aimCamera();
+    const { position: p, quaternion: q } = this.camera;
+    const scenes = this._scenes ??= [];
+    scenes.length = 0;
+    scenes.push(this.bookAway() ? null : this.workScene, this.puzzle?.group.visible ? this.puzzle.scene : null, this.coinScene, this.uiScene);
+    for (let i = 0; i < (this.echoesOut || 0); i++) scenes.push(this.echoes[i]);
+    const changed = (this.drawnState ??= new DrawnState()).changed(scenes, [
+      p.x, p.y, p.z, q.x, q.y, q.z, q.w, this.viewW, this.viewH, this.renderer.getPixelRatio(), this.puzzleFoot ?? -1,
+      this.echoesOut || 0, this.tightrope ?? 0, this.coinSeated ? 1 : 0, this.pose?.onBook ? 1 : 0,
+    ]);
+    // (Asked for outright, or the coin's words about to be drawn again through its lens, which no value shows.)
+    if (changed || this.lensDue || performance.now() < this.renderUntil) this.render();
+  }
+
+  /** Whether the work's screen has gone, whole, off the top of the screen. */
+  workGone() {
+    return Boolean(this.work) && -this.pinOffset(window.scrollY) >= this.work.vh;
+  }
+
+  /** Whether the open book has gone up off the top of the screen with the work's: still there, and not to be drawn. */
+  bookAway() {
+    const { group, length } = this.book ?? {};
+    return Boolean(this.engaged && group && group.position.y > length * 3);
+  }
+
   render() {
     this.renderCount = (this.renderCount ?? 0) + 1;
     this.aimCamera();
@@ -2184,8 +2433,7 @@ class DotStage {
     let drawn = 0;
     const count = () => { drawn += this.renderer.info.render.calls; };
     this.renderer.clear();
-    this.renderer.render(this.workScene, this.camera);
-    count();
+    if (!this.bookAway()) { this.renderer.render(this.workScene, this.camera); count(); }
     // The coin over everything, except while it lies in its seat on the cover: then it is part of the book.
     if (!(this.coinSeated && this.coin.visible && this.pose?.onBook)) this.renderer.clearDepth();
     // The process's puzzle (the coin in pieces), down to the foot of its screen.
@@ -2197,9 +2445,22 @@ class DotStage {
       count();
       this.renderer.setScissorTest(false);
     }
+    // The rope stays still on the screen, always, as the page's own controls do (the camera straight on for it): as
+    // the scrollbar at the edge, and as the tightrope in the project's copy, where its ends are tied to the posts,
+    // which are the page's own (Work.css .work__tools::before, ::after). Turned with the parallax, it came off them.
+    // It is over the coin, but for the hop: over the rope into the about and back, the coin comes past in front of it.
+    const drawRope = () => {
+      this.renderer.clearDepth();
+      if (this.cameraPivot) aim(this.camera, this.cameraPivot, this.distance, 0);
+      this.renderer.render(this.uiScene, this.camera);
+      this.aimCamera();
+      count();
+    };
+    const inFront = this.hop.phase === 'up' || this.hop.phase === 'down';
+    if (inFront) { drawRope(); this.renderer.clearDepth(); }
     // The coin turns with the book while it is on it; off it, as it comes onto the tightrope, it keeps as still as the
     // rope it stands on (below), or the parallax would lift it off the rope.
-    const coinTurn = this.pose?.onBook ? 1 : 1 - (this.tightrope ?? 0);
+    const coinTurn = this.pose?.onBook ? 1 : 1 - Math.min(this.tightrope ?? 0, 1 - (this.ropeAway ?? 0));
     if (this.cameraPivot && coinTurn < 1) aim(this.camera, this.cameraPivot, this.distance, coinTurn);
     // The coin's echoes (stepEchoes), the furthest back first, each drawn whole over the ones before it, and the coin
     // whole over them all: a stack of coins, never one through another.
@@ -2213,14 +2474,8 @@ class DotStage {
     }
     this.renderer.render(this.coinScene, this.camera);
     count();
-    this.renderer.clearDepth();
-    // The rope stays still on the screen, always, as the page's own controls do (the camera straight on for it): as
-    // the scrollbar at the edge, and as the tightrope in the project's copy, where its ends are tied to the posts,
-    // which are the page's own (Work.css .work__tools::before, ::after). Turned with the parallax, it came off them.
-    if (this.cameraPivot) aim(this.camera, this.cameraPivot, this.distance, 0);
-    this.renderer.render(this.uiScene, this.camera);
-    this.aimCamera();
-    count();
+    if (inFront) this.aimCamera();
+    else drawRope();
     // Nothing on it: a full-screen sheet of nothing the browser need not blend over the page.
     const empty = drawn === 0;
     if (empty !== this.canvasEmpty) { this.canvasEmpty = empty; this.renderer.domElement.style.visibility = empty ? 'hidden' : ''; }
@@ -2240,53 +2495,146 @@ class DotStage {
    */
   setContact(contact) {
     this.contact = contact;
-    this.medalKey = null;
+    this.medalKey = this.stillPen = null;
+    this.stillOn = undefined;
+    this.dropStill();
     this.renderUntil = performance.now() + 100;
     if (contact && this.medal) afterLoader(() => this.engraveMedal(), 'medal');
   }
 
   engraveMedal() {
     this.warm(this.coinScene, this.medal?.group);
-    this.medal?.engrave(window.innerWidth <= 600 ? 768 : 1024).then(() => { this.medalKey = null; this.renderUntil = performance.now() + 100; });
+    this.medal?.engrave(window.innerWidth <= 600 ? 768 : 1024).then(() => { this.medalKey = null; this.medalReady = true; this.dropStill(); this.renderUntil = performance.now() + 100; });
   }
 
   /**
    * Where the coin is on its way from the ring's screen to the contact's place for it, `e` of the way (joinTransition):
    * `{ x, y, r }`, px on the screen. (With nowhere to go, the form sent and its place gone, it stays in the middle.)
+   * On a touch screen its place scrolls in with the page: it shuts where that will be as the ring's scroll ends, still
+   * on the screen, and goes with the page only from there, as a picture on it (keepStill).
    */
   joinPlace(e, travel) {
     const more = this.about?.more, box = this.contact?.proxy.getBoundingClientRect();
     if (!box?.width) return null;
     const to = { x: box.left + box.width / 2, y: box.top + box.height / 2, r: box.width / 2 };
     if (e >= 1 || !more) return to;
+    if (this.contact.still) to.y -= (1 - this.joinedOn) * more.vh;
     const { x, y } = more.spot, r = more.spot.r / BAND.outer;
     // (Across before it is down: round the form, not over it.)
     const over = 1 - (1 - travel) ** 2;
     return { x: x + (to.x - x) * over, y: y + (to.y - y) * travel, r: r + (to.r - r) * travel };
   }
 
+  /**
+   * On a touch screen the finger moves the page before anything drawn over it can follow, so a coin drawn here shook
+   * against the form it stands by. So there, in its place, it is a picture on the page (`contact.still`, a 2D canvas),
+   * and the browser itself scrolls it with the form. Copying it holds a phone up for two frames or more, so it is never
+   * done as the page moves: it is made once the page is still (`STILL_AFTER`), long before the form is come to, and
+   * again whenever the coin has come to look any different. Until then the coin is drawn here, as it is elsewhere.
+   */
+  keepStill(now, scrolling) {
+    const { contact, medal } = this;
+    if (!contact?.still || !medal || !this.medalReady) return;
+    if (scrolling) { this.stillFrom = now; this.nextLook = null; return; }
+    if (now - (this.stillFrom ?? 0) < STILL_AFTER || contact.pose.at || !contact.pose.shown) return;
+    const box = contact.proxy.getBoundingClientRect();
+    if (!box.width) return;
+    // (Where it stands as the form is held, all of it on the screen, wherever the page is now.)
+    const place = { x: box.left + box.width / 2, y: box.top + box.height / 2 - contact.proxy.closest('.contact__pin').getBoundingClientRect().top, r: box.width / 2 };
+    const pose = this.medalPose(place, 1), look = this.lookOf(pose), settled = look === this.nextLook, ratio = this.renderer.getPixelRatio();
+    this.nextLook = look;
+    if (!settled || (look === this.stillLook && ratio === this.stillRatio)) return;
+    this.takeStill(pose);
+    this.stillLook = look;
+    this.stillRatio = ratio;
+  }
+
+  /** The coin alone, drawn at `pose` and copied (in the same task, or the drawing is gone), and this canvas put back as it was. */
+  takeStill(pose) {
+    const { x, y } = pose, canvas = this.contact.still, half = Math.ceil(pose.r * STILL), dpr = this.renderer.getPixelRatio();
+    const sx = Math.round((x - half) * dpr), sy = Math.round((y - half) * dpr), size = Math.round(half * 2 * dpr);
+    const shown = this.medal.group.visible, others = this.coinScene.children.filter(child => child !== this.medal.group && !child.isLight && child.visible);
+    others.forEach(child => { child.visible = false; });
+    this.medal.place(pose);
+    if (this.cameraPivot) aim(this.camera, this.cameraPivot, this.distance, 0);
+    this.renderer.clear();
+    this.renderer.render(this.coinScene, this.camera);
+    const pen = this.stillPen ??= canvas.getContext('2d');
+    if (canvas.width !== size) canvas.width = canvas.height = size;
+    else pen.clearRect(0, 0, size, size);
+    // (Where those whole pixels are, from the middle of its place.)
+    const width = `${size / dpr}px`;
+    Object.assign(canvas.style, { width, height: width, left: `calc(50% + ${(sx / dpr - x).toFixed(3)}px)`, top: `calc(50% + ${(sy / dpr - y).toFixed(3)}px)` });
+    pen.drawImage(this.renderer.domElement, sx, sy, size, size, 0, 0, size, size);
+    others.forEach(child => { child.visible = true; });
+    this.medalKey = null;
+    if (!shown) this.medal.hide();
+    this.render();
+  }
+
+  /** What the coin in the contact looks like, `e` of the way there, at `at` (`{ x, y, r }`, px on the screen). */
+  medalPose(at, e) {
+    const { pose } = this.contact, t = joinTransition(e);
+    // (Coming in, it leans into its place and out again, so the light runs over what is being struck.)
+    const swing = Math.sin(Math.PI * clamp((e - JOIN.LOCK) / (1 - JOIN.LOCK), 0, 1));
+    return {
+      x: at.x, y: at.y, r: at.r * (1 + pose.lift), spin: pose.spin, tiltX: pose.tiltX + swing * .22, tiltY: pose.tiltY - swing * .5,
+      strike: t.strike, weld: t.weld, open: pose.open && t.cut,
+      out: [pose.out0, pose.out1, pose.out2, pose.out3].map(v => v * t.out),
+      glow: [pose.glow0, pose.glow1, pose.glow2, pose.glow3].map(v => Math.max(v, pose.open ? Math.sin(Math.PI * clamp((t.cut + t.out) / 2, 0, 1)) : 0)),
+    };
+  }
+
+  /** All of that but how far down the screen it is, which is the page's to say. (Nor how finely it is drawn: a coarser canvas mid-scroll leaves the picture up, keepStill.) */
+  lookOf(pose) {
+    return [pose.x, pose.r, pose.spin, pose.tiltX, pose.tiltY, pose.strike, pose.weld, pose.open, ...pose.out, ...pose.glow].map(v => Number(v).toFixed(3)).join();
+  }
+
+  /** The picture on the page, or the coin drawn here: one or the other. */
+  showStill(on) {
+    if (on === this.stillOn) return;
+    this.stillOn = on;
+    this.contact.still.style.visibility = on ? 'visible' : 'hidden';
+  }
+
+  dropStill() {
+    this.stillLook = this.nextLook = null;
+    if (this.contact?.still) this.showStill(false);
+  }
+
   /** The coin in the contact, this frame. Returns whether to draw. */
   stepContact() {
-    const pose = this.contact?.pose, medal = this.medal, vh = this.viewH || window.innerHeight, e = this.joined ?? 0;
+    const pose = this.contact?.pose, medal = this.medal, vh = this.viewH || window.innerHeight;
+    let e = this.joined ?? 0;
     if (!medal) return false;
+    // (Taken along by the page, or let go of it, as the page will be by the time this is seen, HANDED frames on: or it
+    // stood there a moment after its place had gone on, and caught up at a jump.)
+    if (this.contact?.still && this.stillLook && !pose.at && !reducedMotion && e >= JOIN.CUT[1]) {
+      const ahead = this.joinedOn + clamp(this.scrolled * HANDED / vh, -.08, .08);
+      if (ahead >= 1) e = 1;
+      else if (e >= 1) e = 1 - 1e-6;
+    }
     this.contact?.step?.();
     // (Coming apart goes on a little past the ring's own scroll, as the form stands still.)
-    const t = joinTransition(e >= 1 ? this.joinedOn ?? 1.1 : e);
-    const at = pose?.shown && (pose.at ? e >= 1 : e >= JOIN.LOCK) ? pose.at ?? this.joinPlace(e, t.travel) : null;
+    const on = e >= 1 ? Math.max(1, this.joinedOn ?? 1.1) : e;
+    const at = pose?.shown && (pose.at ? e >= 1 : e >= JOIN.LOCK) ? pose.at ?? this.joinPlace(e, joinTransition(on).travel) : null;
+    const now = at && this.medalPose(at, on);
+    if (this.contact?.still) {
+      const still = Boolean(now && !pose.at && e >= 1 && this.stillLook && this.lookOf(now) === this.stillLook);
+      this.showStill(still);
+      if (still) {
+        if (!medal.group.visible) return false;
+        medal.hide();
+        this.medalKey = null;
+        return true;
+      }
+    }
     if (!at || at.r <= 0 || at.y + at.r * 1.5 < 0 || at.y - at.r * 1.5 > vh) {
       if (!medal.group.visible) return false;
       medal.hide();
       this.medalKey = null;
       return true;
     }
-    // (Coming in, it leans into its place and out again, so the light runs over what is being struck.)
-    const swing = Math.sin(Math.PI * clamp((e - JOIN.LOCK) / (1 - JOIN.LOCK), 0, 1));
-    const now = {
-      x: at.x, y: at.y, r: at.r * (1 + pose.lift), spin: pose.spin, tiltX: pose.tiltX + swing * .22, tiltY: pose.tiltY - swing * .5,
-      strike: t.strike, weld: t.weld, open: pose.open && t.cut,
-      out: [pose.out0, pose.out1, pose.out2, pose.out3].map(v => v * t.out),
-      glow: [pose.glow0, pose.glow1, pose.glow2, pose.glow3].map(v => Math.max(v, pose.open ? Math.sin(Math.PI * clamp((t.cut + t.out) / 2, 0, 1)) : 0)),
-    };
     // (Still, and as it was: nothing to draw.)
     const key = Object.values(now).flat().map(v => v.toFixed(4)).join();
     if (medal.group.visible && key === this.medalKey) return false;
@@ -2301,13 +2649,13 @@ class DotStage {
    * The process, laid out by components/process: `{ top, height, vh, disc, spots, labels, tall }` — its place on
    * the page (px); and on the pinned screen
    * the coin's place, `{ x, y, r }`, where each of its eight outer pieces goes as it comes apart (`spots`), what each is
-   * (`labels`), and whether the screen is upright (Puzzle build).
+   * (`labels`), and whether the screen is upright (Puzzle begin).
    */
   setProcess(process) {
     this.process = process;
     this.puzzleBuilt = false;
     // (Its pieces made ahead, in a quiet moment, not in the frame the blade first cuts: buildPuzzle.)
-    afterLoader(() => this.buildPuzzle(), 'puzzle');
+    afterLoader(() => this.buildPuzzle(true), 'puzzle');
     this.renderUntil = performance.now() + 100;
   }
 
@@ -2366,13 +2714,17 @@ class DotStage {
     return true;
   }
 
-  /** The process's puzzle, as thick as the coin is at its size there (once for each layout: Puzzle build). */
-  buildPuzzle() {
+  /**
+   * The process's puzzle, as thick as the coin is at its size there (once for each layout: Puzzle begin). `ahead` of being
+   * needed, a part to an idle moment: all of it at once froze a phone for a third of a second.
+   */
+  buildPuzzle(ahead = false) {
     const process = this.process, puzzle = this.puzzle;
     if (this.puzzleBuilt || !process || !puzzle || !this.coinBody) return;
     const body = this.coinBody.geometry;
     body.computeBoundingBox();
-    puzzle.build(process, (body.boundingBox.max.z - body.boundingBox.min.z) * process.disc.r);
+    puzzle.begin(process, (body.boundingBox.max.z - body.boundingBox.min.z) * process.disc.r);
+    while (puzzle.step()) if (ahead) { afterLoader(() => this.buildPuzzle(true), 'puzzle'); return; }
     this.puzzleBuilt = true;
   }
 
@@ -2389,7 +2741,7 @@ class DotStage {
    *   cut      the plain coin, swapped for the ring's first shape (face on, they are the same), its middle cut out by
    *            the puzzle's blade; its rim opening round it and deepening into a band as it tips into its lean (BAND_POSE);
    *   core     the middle, a coin of its own, spun inside the ring until it lies flat, edge on: a line;
-   *   engrave  the words written round the ring;
+   *   engrave  the words written round the ring, glowing, and cooling to a cut in the metal; they glow again where it is touched;
    *   thread   the band of words, as the page pulls that line out through the ring, threaded: what of the ring is behind it
    *            seen only faintly through it.
    *
@@ -2461,11 +2813,14 @@ class DotStage {
     const b = more.band, cy = (b.top + b.bottom) / 2 + off, half = Math.max(1.5, (b.bottom - b.top) / 2 * t.open);
     band.place({
       x: x0, y: y0, r: size, quaternion: turned,
-      spin: reducedMotion ? BAND_POSE.spin : BAND_POSE.spin * shape.depth + formed * vh * BAND.turn,
+      spin: reducedMotion ? BAND_POSE.spin : BAND_POSE.spin * shape.depth + formed * vh * BAND.turn + band.turned,
       cut: t.cut, heat: shape.heat, hole: shape.hole, depth: shape.depth, engrave: shape.engrave,
       band: t.thread > 0 && !j ? { top: cy - half, bottom: cy + half, left: x0 - (x0 - b.left) * t.thread, right: x0 + (b.right - x0) * t.thread } : null,
       viewH: this.viewH || window.innerHeight, dpr: this.renderer.getPixelRatio(),
     });
+    // Touched, its writing glows there (Band light), once the ring is made and until it leaves for the contact.
+    const { hand } = this;
+    band.light(hand && this.rayAt(hand.x, hand.y), { finger: hand?.finger, ready: shape.engrave >= 1 && !j, });
     band.placeCore(j?.core ?? t.core, { x: x0, y: j ? y0 : cy, r: size, cut: t.cut, heat: shape.heat, hole: shape.hole, thin: 3 });
     return true;
   }
@@ -2630,8 +2985,11 @@ class DotStage {
     // it leans into the scroll (ROLL).
     const looking = reducedMotion || hopped ? 0 : state.seg === 'toLine' || state.seg === 'line' ? 1 : state.seg === 'toProcess' ? 1 - e : 0;
     const look = this.aboutLook, follow = 1 - Math.exp(-ROLL.follow * dt);
-    look.x += (looking * clamp((this.pointer.x - x) / (about.vh * .8), -1, 1) - look.x) * follow;
-    look.y += (looking * clamp((this.pointer.y - y) / (about.vh * .8), -1, 1) - look.y) * follow;
+    for (const axis of ['x', 'y']) {
+      const left = looking * clamp((this.pointer[axis] - (axis === 'x' ? x : y)) / (about.vh * .8), -1, 1) - look[axis];
+      // (There, once it is as near as can be seen: eased on for ever, it was drawn for ever.)
+      look[axis] += Math.abs(left) < 5e-4 ? left : left * follow;
+    }
     const jig = this.rollJig.a;
     if (Math.abs(look.x) + Math.abs(look.y) + Math.abs(jig) > 1e-4) {
       const turn = this._lookTurn ??= new THREE.Quaternion(), euler = this._lookEuler ??= new THREE.Euler();
@@ -2663,7 +3021,8 @@ class DotStage {
       // (Whole turns are no turns: only which side is up counts, the portrait at 1 or his other at 2; 0 is the tool.)
       this.backFrom ??= state.flips >= 1 - 1e-3 ? turned - 2 * Math.ceil((turned - 2.5) / 2) : turned;
       Object.assign(this.coinHand, { angle: 0, target: 0, spin: 0, held: false, rest: 0 });
-      turned = reducedMotion ? 0 : this.backFrom * (1 - smootherStep(clamp(this.hop.t / HOP.crouch, 0, 1)));
+      turned = reducedMotion ? 0
+        : this.backFrom * (1 - smootherStep(clamp(this.hop.t / HOP.crouch, 0, 1)));
     } else this.backFrom = null;
     const base = this.flip.angle, at = Math.floor(turned + 1e-6);
     const his = i => (mod(i - 1, 2) === 0 ? PORTRAIT : MESH);
@@ -2705,7 +3064,9 @@ class DotStage {
       u.uMarkOpacity.value = says ? 1 : 1 - state.markOut;
       if (says) {
         u.uMode.value = 0;
-        u.uMask.value = this.coinSays(state.m);
+        // (Once the process has the coin, it is the one to ask: the two are not always at the same saying, and the one
+        // canvas they share was drawn over and sent to the GPU for each of them, every frame.)
+        if (!this.process || scroll < this.process.top) u.uMask.value = this.coinSays(state.m);
         u.uWipe.value = 1;
       }
     }
@@ -2742,11 +3103,23 @@ class DotStage {
    */
   hopDue() {
     const hop = this.hop, enter = this.aboutEnter, moved = this.scrolled ?? 0;
-    if (enter <= 0 || moved < 0) hop.want = false;
-    else if (moved > 0 && enter > (wheeling() ? HOP.wheel : HOP.hand)[0]) hop.want = true;
+    const to = this.pageBound();
+    if (to != null) hop.want = to === 1;
+    else if (enter <= 0 || moved < 0) hop.want = false;
+    else if (moved > 0 && wheeling() && enter > HOP.wheel[0]) hop.want = true;
     if (enter >= 1) return true;
     const tour = this.tour;
-    return Boolean(hop.want && (!tour || (tour.phase === 'stand' && tour.t >= HOP.settled)));
+    return Boolean(hop.want && (!tour || (tour.phase === 'stand' && (to === 1 || tour.t >= HOP.settled))));
+  }
+
+  /**
+   * Where the page is being taken (stepPassage): 1 the about, 0 the work, null nowhere. Held to for a moment past either
+   * end of the way: Safari, as its flick is stopped, can say for a frame that the page is back where it set off, and the
+   * coin called its jump off and was left on the rope until the page had gone.
+   */
+  pageBound() {
+    const p = this.passage;
+    return p?.to ?? (p?.bound && performance.now() < p.bound.until && !pageHeld() && Math.abs(this.aboutEnter - p.bound.to) < PASSAGE.off ? p.bound.to : null);
   }
 
   /** Whether the rope is there for the coin to stand on: in the copy, with the coin's way (the scroll) as far as it. */
@@ -2762,10 +3135,58 @@ class DotStage {
     return now - (this.hop.downAt ?? -Infinity) < HOP.coming && (about.top - window.scrollY) / about.vh < 1 + HOP.near;
   }
 
+  /**
+   * The page never rests between the work and the about: the moment the reader lets go of it there (a finger lifted, a
+   * flick running out into it, the keys), it goes on by itself to the one or the other, and the coin jumps with it
+   * (hopDue, stepHop: `passage.to`, 1 the about, 0 the work). A finger put on it again has it at once.
+   */
+  stepPassage(scroll, now) {
+    const about = this.about, enter = this.aboutEnter, p = this.passage ??= { to: null, side: 0, until: 0, still: 0, seen: [] };
+    p.seen.push([now, scroll]);
+    while (p.seen.length > 2 && now - p.seen[0][0] > 110) p.seen.shift();
+    // (On its way: a frame that says it is back at either end is Safari's, not the page's: pageBound.)
+    if (about && this.engaged && p.to != null && carrying() && !pageHeld() && now < p.until - 80) return;
+    if (!about || !this.engaged || reducedMotion || enter <= .002 || enter >= .998) {
+      if (p.to != null) p.bound = { to: p.to, until: now + PASSAGE.settle };
+      if (pageHeld()) p.bound = null;
+      Object.assign(p, { to: null, still: now, slow: null, side: enter >= .5 ? 1 : 0 });
+      return;
+    }
+    if (carrying()) return;
+    p.to = null;
+    if (pageHeld() || wheeling() || this.ropebar?.dragging || (!TOUCH && this.scrolled)) { p.still = now; p.bound = p.slow = null; return; }
+    if (!TOUCH && now - p.still < PASSAGE.still) return;
+    // Which way: the way it is moving, or, come to rest, the section it is nearer to having left.
+    // (An iPhone says nothing of a finger put on a page that is still coasting: all there is to go by is that the page
+    // moves. So one only just setting off is left to go on, never taken back to where it was: swiped again and again,
+    // the reader was held in the about.)
+    const [then, was] = p.seen[0], speed = (scroll - was) / Math.max(16, now - then);
+    let to;
+    if (Math.abs(speed) > PASSAGE.flick) to = speed > 0 ? 1 : 0;
+    else if (p.seen.some(([, y]) => Math.abs(y - scroll) > 1)) {
+      p.slow ??= now;
+      if (now - p.slow < PASSAGE.slow) return;
+      to = speed > 0 ? 1 : 0;
+    } else to = (p.side ? 1 - enter : enter) > PASSAGE.far ? 1 - p.side : p.side;
+    p.slow = null;
+    const time = Math.max(PASSAGE.least, PASSAGE.time * Math.sqrt(to ? 1 - enter : enter));
+    carry(to ? about.top : about.top - about.vh, time);
+    if (TOUCH && carrying()) stopFlick();
+    if (carrying()) Object.assign(p, { to, until: now + time * 1000 });
+  }
+
   /** The hop takes the page with it to `top`, over what is left of it (null: it goes alone). */
   takePage(top) {
-    this.hop.sure = top == null ? 0 : 1;
+    const taken = top != null || this.passage?.to != null;
+    this.hop.sure = taken ? 1 : 0;
+    this.hop.alone = !taken;
     if (top != null) carry(top, Math.max(.3, (1 - this.hop.t) * HOP.time));
+  }
+
+  /** How long this hop takes: as long as the page takes (stepPassage), so the coin lands as its place comes to rest. */
+  paceHop() {
+    const p = this.passage, left = p?.to != null ? (p.until - performance.now()) / 1000 : HOP.time;
+    this.hop.time = clamp(left / Math.max(.2, 1 - this.hop.t), .6, HOP.time);
   }
 
   /**
@@ -2773,33 +3194,39 @@ class DotStage {
    * moment the about's screen starts to come up under the work (and the hop
    * back, the moment it has gone again) and runs by the clock from there,
    * whatever the scroll does meanwhile, landing wherever the coin's place
-   * (`target`: x, y, r on the screen) is by then. The rope sags under it as
-   * it crouches and whips back once it has gone, and goes back to the edge
+   * (`target`: x, y, r on the screen) is by then. The rope throws it (throwRope)
+   * and rings out once it has gone, and goes back to the edge
    * (ropeAway) while the coin is off it. Returns the coin's pose ({ x, y, r,
    * sx, sy, leap }) while the hop has it, or null once it is on the card.
    */
   stepHop(dt, scroll, target, vh, own) {
     const hop = this.hop, enter = this.aboutEnter, was = hop.phase;
-    const moved = this.scrolled ?? 0, wheel = !reducedMotion && wheeling(), [on, off] = wheel || carrying() ? HOP.wheel : HOP.hand, about = this.about;
+    const moved = this.scrolled ?? 0, about = this.about;
+    // Which way the page is being taken (stepPassage); or, on a wheel, turned (then the hop takes the page with it).
+    const to = this.pageBound(), wheel = !reducedMotion && to == null && wheeling(), turned = wheel || (to == null && carrying()), [on, off] = HOP.wheel;
     // Into the about (scrolling down past the end of the work, or there already), or back out of it (scrolling up
     // off the card, or above it already).
     // (Off the rope only once hopDue says so: stepAbout asks it before coming here.)
-    if (was === 'rope' || (was === 'down' && (enter >= 1 || (enter > on && moved > 0)))) {
-      Object.assign(hop, { phase: 'up', heading: 'card', t: was === 'down' ? 1 - hop.t : 0, launch: null });
+    if (was === 'rope' || (was === 'down' && ((enter >= 1 && to !== 0) || to === 1 || (turned && enter > on && moved > 0)))) {
+      Object.assign(hop, { phase: 'up', heading: 'card', t: was === 'down' ? Math.max(TRAMPOLINE.press, 1 - hop.t) : 0, launch: null, pressed: null });
+      this.paceHop();
       this.takePage(wheel && enter < 1 ? about.top : null);
-    } else if ((was === 'up' || was === 'card') && (enter <= 0 || (enter < off && moved < 0))) {
+    } else if ((was === 'up' || was === 'card') && ((enter <= 0 && to !== 1) || to === 0 || (turned && enter < off && moved < 0))) {
       // From where it was last drawn (kept on the screen: its place on the card may be scrolled away below already).
       const last = this.aboutPose ?? target, start = { x: last.x, y: Math.min(last.y, vh - last.r * .6), r: last.r };
-      Object.assign(hop, { phase: 'down', heading: 'rope', want: false, t: was === 'up' ? 1 - hop.t : 0, start, launch: null, astray: this.ropeThere() ? 0 : 1 });
+      Object.assign(hop, { phase: 'down', heading: 'rope', want: false, t: was === 'up' ? 1 - hop.t : 0, start, launch: null, pressed: null, astray: this.ropeThere() ? 0 : 1 });
+      this.paceHop();
+      // (Turned back while it was still in the rope: the rope rings out from there.)
+      if (this.walk.dip) this.walk.loose = 1;
       this.takePage(wheel && enter > 0 ? about.top - vh : null);
     }
     if (reducedMotion && hop.phase !== 'rope' && hop.phase !== 'card') hop.phase = hop.phase === 'up' ? 'card' : 'rope';
     const { phase } = hop;
     this.ropeAway = phase === 'rope' ? 0 : 1;
     if (phase === 'rope' || phase === 'card') return null;
-    const t = hop.t = Math.min(1, hop.t + dt / HOP.time);
+    hop.t = Math.min(1, hop.t + dt / (hop.time ?? HOP.time));
     // How far it can count on the page getting there with it: wholly, until the reader takes the page back.
-    if (!carrying() && t < .97) hop.sure = Math.max(0, (hop.sure ?? 0) - dt / .25);
+    if (!carrying() && hop.t < .97) hop.sure = Math.max(0, (hop.sure ?? 0) - dt / .25);
     // The rope under it at scroll `at` (it goes up the screen with the work), its low point sagging `dip`: the coin
     // sits in the V it makes, on both sides of it (a line y = k|x| touches an ellipse a, b at √(a²k² + b²)).
     // (Going back, its place on the rope as that is now: it may have come into the about without ever standing there.)
@@ -2808,39 +3235,44 @@ class DotStage {
     const rope = this.ropeLine(), c = clamp(from.c ?? .5, .02, .98), span = rope ? rope.x1 - rope.x0 : 1;
     const seat = (dip, sx = 1, sy = 1, at = scroll) => (rope ? rope.y + dip + this.walk.droop * 4 * c * (1 - c) - ROPE_HALF : from.y + from.r)
       + (this.work ? this.pinOffset(at) : 0) - Math.hypot(from.r * sx * Math.max(0, dip) / (Math.min(c, 1 - c) * span), from.r * sy);
-    const setRope = dip => {
-      Object.assign(this.walk, { c: from.c ?? this.walk.c, dip, dipV: 0 });
-      this.ropebar?.placeLine(scroll);
-    };
     // Over in its arc (`f` 0 → 1: the flight, then the landing), stretched by its speed, turning end over end,
     // growing (or shrinking) to its size there; landing squashed and standing up again. It makes for where its place
     // will be once the page has got there with it (`home`), coming down onto where that is (`live`); with the page
     // the reader's (`sure` 0), for where it is just now, wherever they have it.
-    const flight = (a, home, now, f) => {
+    // (The rope gone off the top already, by a hard flick: no throw to be seen, so no waiting for it.)
+    if (phase === 'up' && hop.t < TRAMPOLINE.press && seat(0) < -from.r) hop.t = TRAMPOLINE.press;
+    const flight = (a, home, now, f, high = HOP.height * vh) => {
       const air = 1 - HOP.land, k = clamp(f / air, 0, 1), along = mix(k, smootherStep(k), .5);
       const near = 1 - hop.sure * (1 - smootherStep(clamp((k - .7) / .3, 0, 1)));
       const live = { x: mix(home.x, now.x, near), y: mix(home.y, now.y, near), r: now.r };
       const land = f > air ? Math.sin(Math.PI * (f - air) / HOP.land) : 0, fly = Math.sin(Math.PI * k) * (1 - land);
       return {
-        x: mix(a.x, live.x, along), y: mix(a.y, live.y, k) - Math.sin(Math.PI * k) * HOP.height * vh, r: mix(a.r, live.r, smootherStep(k)),
+        x: mix(a.x, live.x, along), y: mix(a.y, live.y, k) - Math.sin(Math.PI * k) * high, r: mix(a.r, live.r, smootherStep(k)),
         sx: (1 - .08 * fly) * (1 + .2 * land), sy: (1 + .16 * fly) * (1 - .24 * land), leap: smootherStep(k),
       };
     };
-    const deep = TIGHTROPE.weight + HOP.sag;
+    const t = hop.t;
     let pose;
     if (phase === 'up') {
-      if (t < HOP.crouch) {
-        // Crouching into the rope, squashed, the rope giving under it.
-        const k = smootherStep(t / HOP.crouch), sx = 1 + .14 * k, sy = 1 - .3 * k, dip = TIGHTROPE.weight + HOP.sag * k;
-        setRope(dip);
-        pose = { x: from.x, y: seat(dip, sx, sy), r: from.r, sx, sy, leap: 0 };
+      const { press } = TRAMPOLINE, thrown = this.throwRope(dt, t, from.c ?? this.walk.c, from.r);
+      if (thrown) {
+        // Down into the rope, squashed, and up again with it.
+        const sx = 1 + .14 * thrown.squash, sy = 1 - .3 * thrown.squash;
+        pose = { x: from.x, y: seat(thrown.dip, sx, sy), r: from.r, sx, sy, leap: 0 };
       } else {
-        // Off, from where the rope was as it went (in the air, it no longer goes up the screen with the work); the
-        // rope snapping back up past straight and wobbling out.
-        hop.launch ??= { x: from.x, y: seat(deep), r: from.r };
-        const since = (t - HOP.crouch) * HOP.time, [hz, damping] = HOP.recoil;
-        if (since < 1.6) setRope(deep * Math.exp(-damping * since) * Math.cos(TAU * hz * since));
-        pose = flight(hop.launch, about.card, target, (t - HOP.crouch) / (1 - HOP.crouch));
+        // Off, from where the rope let go of it.
+        hop.launch ??= { x: from.x, y: Math.max(-from.r * 1.5, seat(0)), r: from.r };
+        const f = (t - press) / (1 - press);
+        // (The page there already, by a link: it only drops in.)
+        pose = flight(hop.launch, about.card, target, f, hop.alone ? vh * .04 : undefined);
+        // Thrown with the speed the page was taking the rope up at, too, dying away: or the rope, going up with the
+        // page, would come up through it. (Never off the top of the screen.)
+        const rose = Math.max(0, hop.launch.y - seat(0)) * (1 - smootherStep(clamp(f / TRAMPOLINE.along, 0, 1)));
+        const room = Math.max(1, pose.y - pose.r * 1.3);
+        pose.y -= room * (1 - Math.exp(-rose / room));
+        // (Nor by its own arc, the rope being near the top by then: it eases up to the edge, and hangs in view.)
+        const over = pose.y - pose.r * 1.25;
+        pose.y += (Math.hypot(over, 40) - over) / 2 * Math.min(1, 6 * f, 6 * (1 - f));
       }
       this.ropeAway = smootherStep(clamp((t - .3) / .4, 0, 1));
       if (t >= 1) hop.phase = 'card';
@@ -2848,8 +3280,9 @@ class DotStage {
       // Back: a crouch where it is, then over onto the rope (back under it before it lands). With the reader gone on up
       // past the rope meanwhile (`astray`), it makes for where it is on the way instead: over the book, or on it.
       hop.astray = clamp((hop.astray ?? 0) + (this.ropeThere() ? -dt : dt) / .22, 0, 1);
-      const a = smootherStep(hop.astray), y = seat(TIGHTROPE.weight);
-      const live = { x: mix(from.x, own.x, a), y: mix(y, own.y, a), r: mix(from.r, own.r, a) }, home = { x: from.x, y: seat(TIGHTROPE.weight, 1, 1, about.top - vh) };
+      const a = smootherStep(hop.astray), y = seat(0);
+      this.ringRope(dt);
+      const live = { x: mix(from.x, own.x, a), y: mix(y, own.y, a), r: mix(from.r, own.r, a) }, home = { x: from.x, y: seat(0, 1, 1, about.top - vh) };
       if (t < HOP.crouch) {
         const k = smootherStep(t / HOP.crouch);
         pose = { ...hop.start, sx: 1 + .12 * k, sy: 1 - .22 * k, leap: 0 };
@@ -2860,9 +3293,10 @@ class DotStage {
         pose.stray = a * smootherStep(clamp((t - .5) / .5, 0, 1));
       }
       this.ropeAway = 1 - smootherStep(clamp(t / .5, 0, 1));
-      // (Down on the rope: it has the coin's weight, for the tour to take up from, startRope.)
-      if (t >= 1) { hop.phase = 'rope'; this.walk.dip = TIGHTROPE.weight; }
+      // (Down on the rope, for the tour to take up from, startRope.)
+      if (t >= 1) { hop.phase = 'rope'; hop.dropped = true; }
     }
+    this.ropebar?.placeLine(scroll);
     return pose;
   }
 
@@ -3094,6 +3528,18 @@ class DotStage {
   /** components/about: the pointer resting on the ring (a pane under it), or not: it eases to a stop to be read. */
   ringPoint(on) { this.ring?.point(on); }
 
+  /** components/about RingHold: whether the ring with the writing is under the pointer (screen px), to take hold of. */
+  bandAt(x, y) {
+    return Boolean(this.bandOn && this.band?.ready && this.band.touched(this.rayAt(x, y), 4) != null);
+  }
+
+  /** components/about RingHold: it is taken hold of, `at` a point on it (null, beside it), dragged (px), and let go (or taken away). */
+  bandGrab(at) { this.band?.grab(at && this.rayAt(at.x, at.y)); }
+
+  bandDrag(dx, dy) { this.band?.drag(dx, dy); }
+
+  bandLet(stopped) { this.band?.release(stopped || reducedMotion); }
+
   /** A tap on the coin: it turns over to his other side (a flick, settled there by stepHand). */
   coinTap() {
     const hand = this.coinHand;
@@ -3114,7 +3560,8 @@ class DotStage {
     const now = performance.now(), cells = clamp(Math.round(card.r * 2 / 5), 44, 90);
     for (const face of this.faces) {
       const u = face.material.uniforms;
-      u.uTime.value = now / 1000;
+      // (The clock is only seen while one mark is melting into another, morphed(): stopped, the coin at rest is a still picture.)
+      if (u.uMode.value === 3 && u.uMorph.value > 0 && u.uMorph.value < 1) u.uTime.value = now / 1000;
       u.uCells.value = cells;
     }
   }
@@ -3152,16 +3599,23 @@ class DotStage {
     /** Which way the page moved since the last frame (px). */
     this.scrolled = scroll - (this.lastScroll ?? scroll);
     this.lastScroll = scroll;
+    // The work leaving the screen, in this very frame, with what is drawn over it (components/journey LEAVING).
+    if (this.work) this.work.onLeave?.(Math.max(0, -this.pinOffset(scroll)));
+    // And the about's screen coming up under it (components/about ARRIVING).
+    if (this.about) this.about.onArrive?.(clamp(this.about.top - scroll, 0, this.about.vh));
     const ready = this.work && this.hero && this.heroRest;
     // How far the about's screen has come up under the work (the coin jumps off the rope into it).
     this.aboutEnter = this.engaged ? this.aboutEnterAt(scroll) : 0;
+    this.stepPassage(scroll, now);
 
     // How far the scroll rope has come into the project's copy as the tightrope (RopeScrollbar reads it).
     if (this.work) {
       // (On the book's way, gateK: held back with it while it is held shut.)
       const t = clamp((this.k - TIGHTROPE.from) / TIGHTROPE.span, 0, 1);
-      // Once the coin has jumped off it into the about, the rope goes back to the edge: the scrollbar again.
-      const away = this.ropeAway ?? 0;
+      // Once the coin has jumped off it into the about, the rope goes back to the edge: the scrollbar again. Only as
+      // its lane goes off the top of the screen, though: until then it stays tied to its posts, which are the page's
+      // and are still there to be seen.
+      const away = Math.min(this.ropeAway ?? 0, this.laneGone(scroll));
       const tight = (this.work.rope && this.engaged ? (reducedMotion ? (t > 0 ? 1 : 0) : t) : 0) * (1 - away);
       if (tight !== this.tightrope) need = true;
       this.tightrope = tight;
@@ -3280,7 +3734,7 @@ class DotStage {
         const elapsed = reducedMotion ? 0 : Math.min(.25, (now - tour.clock) / 1000);
         tour.clock = now;
         // (Wanted in the about: a toss it is in the middle of is over sooner, HOP hurry.)
-        stepTour(tour, elapsed * (this.hop.want ? HOP.hurry : 1), want, { r: dot.r, span: line.x1 - line.x0, droop: this.walk.droop, weight: TIGHTROPE.weight });
+        stepTour(tour, elapsed * (this.passage?.to === 1 ? HOP.hurry * 2 : this.hop.want ? HOP.hurry : 1), want, { r: dot.r, span: line.x1 - line.x0, droop: this.walk.droop, weight: TIGHTROPE.weight });
         // Its two sides, as the tour has them: the one it came onto the rope on, and the other.
         sides[tour.base] = tour.marks[0];
         sides[1 - tour.base] = tour.marks[1];
@@ -3315,6 +3769,7 @@ class DotStage {
       const radius = COVER_STICKER.r * across;
       // In its seat only once it has landed there (not on its way down onto it, nor flicked off as the book opens).
       this.stepEscape();
+      this.stepWait(scroll);
       const seated = Boolean(this.pose.onBook && this.pose.stick >= .999 && (this.pose.lift <= .001 || (this.escape?.trapped && !this.escape.free)));
       // Its faces stand faceZ of its radius off its middle, and its middle as far off the board: so its face twice that,
       // over the hair it lies off the board (COVER_LIFT), measured from the board under its middle — it is flat; the
@@ -3334,7 +3789,7 @@ class DotStage {
       this.coinSeated = false;
       if (this.balancing()) { this.balance(dt, scroll); need = true; }
     }
-    if (!this.balancing() && this.restRope()) need = true;
+    if (!this.balancing() && this.restRope(dt)) need = true;
     // The rope where the coin is now standing on it, and the tags hanging from it with it.
     if (this.ropebar?.placeLine(scroll)) need = true;
     this.reportRope();
@@ -3345,6 +3800,8 @@ class DotStage {
     for (const face of this.faces) face.material.polygonOffsetFactor = factor;
     // In the about, the coin is its own (stepAbout), whatever the journey made of it above.
     if (this.stepAbout(dt, scroll)) need = true;
+    // (The tags with the rope, where the hop has just put it.)
+    this.reportRope();
     if (this.easeOver(dt, vh)) need = true;
     // After it, the process: the coin taken apart and put back together (stepProcess).
     if (this.stepProcess(dt, scroll)) need = true;
@@ -3353,7 +3810,8 @@ class DotStage {
     // Shut again, it is the contact's coin (stepContact), until it is tossed into the hat.
     if (this.stepContact()) need = true;
 
-    if (need) this.render();
+    if (need) this.renderIfChanged();
+    this.keepStill(now, Math.abs(this.scrolled) > 0);
   }
 }
 

@@ -1,3 +1,4 @@
+import { TEXTURE_CANVAS } from '../../../lib/device.js';
 import portrait from '../../../assets/portrait-aside.jpeg';
 import letters from '../../../assets/monogram-letters.svg';
 import ring from '../../../assets/monogram-ring.svg';
@@ -11,9 +12,10 @@ import spline from '../../../assets/logos/brand/spline.png';
 
 /**
  * The stickers' canvases' options. (Software drawing, willReadFrequently, was tried while they were drawn under the
- * loader; now they wait until after it (Stickers.js), and the GPU draws them faster: 42ms for all against 53ms.)
+ * loader; now they wait until after it (Stickers.js), and the GPU draws them faster: 42ms for all against 53ms. On a
+ * phone the CPU does: lib/device TEXTURE_CANVAS.)
  */
-const CANVAS = {};
+const CANVAS = TEXTURE_CANVAS;
 
 /**
  * The stickers' printing (JOURNAL.stickers): each drawn once onto a canvas,
@@ -564,8 +566,11 @@ function weather(canvas, seed, amount = 1) {
   c.restore();
 }
 
-/** The white vinyl border round a drawing's shape: its silhouette, spread out `border` px each way. */
-function dieCut(inner, border, colour) {
+/**
+ * The white vinyl border round a drawing's shape: its silhouette, spread out `border` px each way. `whole`: round its
+ * full rectangle instead (the stamp, whose corners its holes leave as crumbs: spread out, those were specks).
+ */
+function dieCut(inner, border, colour, whole = false) {
   const out = document.createElement('canvas');
   out.width = inner.width + border * 2;
   out.height = inner.height + border * 2;
@@ -574,7 +579,7 @@ function dieCut(inner, border, colour) {
   silhouette.width = inner.width; silhouette.height = inner.height;
   const s = silhouette.getContext('2d', CANVAS);
   s.drawImage(inner, 0, 0);
-  s.globalCompositeOperation = 'source-in';
+  if (!whole) s.globalCompositeOperation = 'source-in';
   s.fillStyle = colour;
   s.fillRect(0, 0, inner.width, inner.height);
   for (let k = 0; k < 32; k++) {
@@ -623,7 +628,7 @@ export function drawSticker(spec, into = {}) {
   const cc = colour.getContext('2d', CANVAS);
   cc.clearRect(0, 0, colour.width, colour.height);
   // The border: white vinyl, not quite flat white, a faint grain of its own.
-  const edge = dieCut(inner, border, '#f9f6ef');
+  const edge = dieCut(inner, border, '#f9f6ef', spec.kind === 'islamabad');
   weather(edge, seed + 7, .6);
   cc.drawImage(edge, 0, 0);
   cc.drawImage(inner, border, border);

@@ -14,13 +14,29 @@ import './Loader.css';
  * 1. In a worker, on an OffscreenCanvas: untouched by anything on the main thread.
  *    (The worker is inlined as a blob: a page cannot start a worker from another
  *    domain, which is where the site's files are served from on Webflow.)
- * 2. The same scene on the main thread, where a browser has no OffscreenCanvas.
- * 3. No WebGL at all: a plain cover in the ground colour, which fades away.
+ * 2. The same scene on the main thread, where a browser has no OffscreenCanvas, and always in Safari and on an iPhone or
+ *    iPad (WEBKIT): there the worker was the slower way (iPhone 12, iOS 27: the first picture after 1 to 1.9 s, against
+ *    about .4 on the main thread).
+ * 3. No WebGL at all: a plain cover in the ground colour with the count on it, which fades away.
+ *
+ * The page's colours and sizes are read from its CSS once, as the loader is put up: that CSS has to be there by then. (Safari
+ * does not hold the page's script back for a stylesheet still on its way: read without it, every colour is black, and the
+ * loader was a black sheet to the end. So it is in the page itself: vite.config.js, `styled`.)
+ *
+ * `onShowing(fn)`: once there is something on the screen. The rest of the site is started then (main.jsx): a browser
+ * cannot put up what the worker has drawn while the main thread is busy, and starting the site keeps it busy.
  */
 
 /** How long before the page is let out regardless, if the scene never answers (a dead worker, say). */
 const FAILSAFE = 20000;
-const STARTUP = 2500;
+/** The worker is asked after this often (ms), and is taken over from when it has said nothing this many times in a row. */
+const WATCH = 500;
+const SILENCES = 4;
+/** The site is not kept waiting for the loader's first picture longer than this. */
+const SHOW_BY = 900;
+
+/** Safari, and every browser on an iPhone or iPad. */
+const WEBKIT = typeof window !== 'undefined' && 'GestureEvent' in window;
 
 function colour(probe, name) {
   probe.style.color = `var(${name})`;
@@ -61,8 +77,8 @@ export function startLoader({ seen = false } = {}) {
   });
   const options = { ...readOptions(root), ...size(), middle: innerHeight / 2, seen, reduced: reducedMotion };
 
-  const handlers = { reveal: [], finish: [] };
-  const happened = { reveal: false, finish: false };
+  const handlers = { showing: [], reveal: [], finish: [] };
+  const happened = { showing: false, reveal: false, finish: false };
   const fire = name => {
     if (happened[name]) return;
     happened[name] = true;
@@ -73,17 +89,17 @@ export function startLoader({ seen = false } = {}) {
   const trail = [];
   const note = what => trail.push([Math.round(performance.now()), what]);
   let send = () => {};
-  let scene = null, worker = null, started = false, readySaid = false, lastProgress = -1;
-  let startupTimer = 0, failsafeTimer = 0;
+  let scene = null, worker = null, readySaid = false, lastProgress = -1;
+  let watchTimer = 0, showTimer = 0, failsafeTimer = 0, silences = 0;
 
   const clear = () => {
-    clearTimeout(startupTimer); clearTimeout(failsafeTimer);
+    clearInterval(watchTimer); clearTimeout(showTimer); clearTimeout(failsafeTimer);
     window.removeEventListener('resize', onResize);
     worker?.terminate(); worker = null;
     scene?.stop(); scene = null;
     root.remove();
   };
-  const finish = () => { fire('reveal'); clear(); fire('finish'); };
+  const finish = () => { fire('showing'); fire('reveal'); clear(); fire('finish'); };
 
   // Nothing could draw the sheet: a plain cover, gone as soon as the page is ready.
   const plain = () => {
@@ -93,8 +109,17 @@ export function startLoader({ seen = false } = {}) {
     scene?.stop(); scene = null;
     root.querySelector('canvas')?.remove();
     root.classList.add('loader--plain');
+    const count = document.createElement('span');
+    count.className = 'loader__plain-count';
+    count.setAttribute('aria-hidden', 'true');
+    const show = value => { count.textContent = `${Math.round(value * 100)}%`; };
+    show(Math.max(0, lastProgress));
+    root.append(count);
+    fire('showing');
     send = message => {
+      if (message.type === 'progress') show(message.value);
       if (message.type !== 'ready') return;
+      show(1);
       fire('reveal');
       root.classList.add('loader--plain-out');
       setTimeout(() => { note('done'); window.dispatchEvent(new CustomEvent('loader:done', { detail: { plain: true, trail } })); finish(); }, 320);
@@ -103,10 +128,12 @@ export function startLoader({ seen = false } = {}) {
   };
 
   const receive = message => {
-    if (message.type === 'started') { started = true; clearTimeout(startupTimer); note(`started (${worker ? 'worker' : 'main thread'})`); }
+    silences = 0;
+    if (message.type === 'started') note(`started (${worker ? 'worker' : 'main thread'})`);
+    else if (message.type === 'showing') { note('showing'); fire('showing'); }
     else if (message.type === 'count') root.setAttribute('aria-valuenow', String(message.value));
     else if (message.type === 'reveal') { note('rip'); fire('reveal'); }
-    else if (message.type === 'failed') { note(worker ? 'worker failed: main thread' : 'failed'); if (worker) runOnMainThread(); else plain(); }
+    else if (message.type === 'failed') { note(worker ? 'worker failed' : 'failed'); takeOver(); }
     else if (message.type === 'done') {
       note('done');
       window.dispatchEvent(new CustomEvent('loader:done', { detail: { ...message.stats, trail } }));
@@ -128,9 +155,16 @@ export function startLoader({ seen = false } = {}) {
     if (readySaid) send({ type: 'ready' });
   };
 
+  // Whoever was drawing has stopped: the next way to run. (Once the page has been let out there is nothing left to show.)
+  function takeOver() {
+    if (happened.reveal) { note('stopped after the rip'); window.dispatchEvent(new CustomEvent('loader:done', { detail: { trail } })); finish(); }
+    else if (worker) runOnMainThread();
+    else plain();
+  }
+
   function runOnMainThread() {
     worker?.terminate(); worker = null;
-    clearTimeout(startupTimer);
+    clearInterval(watchTimer);
     try {
       scene = new LoaderScene(canvasElement(), receive, options);
       send = message => {
@@ -148,25 +182,31 @@ export function startLoader({ seen = false } = {}) {
   const onResize = () => send({ type: 'resize', size: size() });
   window.addEventListener('resize', onResize);
 
-  const canWork = typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined'
+  const canWork = !WEBKIT && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined'
     && 'transferControlToOffscreen' in HTMLCanvasElement.prototype;
   if (canWork) {
     try {
       worker = new LoaderWorker();
       worker.onmessage = event => receive(event.data);
-      worker.onerror = () => runOnMainThread();
+      worker.onerror = () => { note('worker error'); takeOver(); };
       const canvas = canvasElement().transferControlToOffscreen();
       worker.postMessage({ type: 'init', canvas, options }, [canvas]);
       send = message => worker?.postMessage(message);
       note('worker created');
-      // A worker that never answers: the main thread takes over.
-      startupTimer = setTimeout(() => { if (!started && worker) { note('worker silent: main thread'); runOnMainThread(); } }, STARTUP);
+      // A worker that never answers, or stops: the main thread takes over. (Counted in turns, not by the clock, so a busy
+      // main thread, which has not heard it yet, does not take it for silent. A hidden tab draws nothing.)
+      watchTimer = setInterval(() => {
+        silences = document.hidden ? 0 : silences + 1;
+        if (silences > SILENCES) { note('worker silent'); takeOver(); }
+      }, WATCH);
     } catch {
       runOnMainThread();
     }
   } else {
     runOnMainThread();
   }
+
+  showTimer = setTimeout(() => fire('showing'), SHOW_BY);
 
   // Whatever else goes wrong, the page is never left behind the sheet. (A hidden tab draws nothing,
   // so the time only counts while it can be seen.)
@@ -189,6 +229,7 @@ export function startLoader({ seen = false } = {}) {
       note('page ready');
       send({ type: 'ready' });
     },
+    onShowing(fn) { if (happened.showing) fn(); else handlers.showing.push(fn); },
     onReveal(fn) { if (happened.reveal) fn(); else handlers.reveal.push(fn); },
     onFinish(fn) { if (happened.finish) fn(); else handlers.finish.push(fn); },
   };

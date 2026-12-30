@@ -66,12 +66,18 @@ ${BEHIND_POST}
 `;
 
 /**
- * Where the knot runs, at `u` (0 → 1) along it, tied as far as `k` (0 loose and thrown → 1 tied and still), for the
- * rope's radius `rp` (px) and `side`. Returns [x, y, z] (px). The pieces: in along the rope's line to the post, in
- * front of it; two turns down round it; round behind and up across the front of them, wider, over them; and the end,
- * hanging down the far side.
+ * Where the knot runs, tied as far as `k` (0 loose and thrown → 1 tied and still), for the rope's radius `rp` (px) and
+ * `side`: KNOT.raw + 1 points evenly along it, [x, y, z] (px) one after another into `out`. The pieces: in along the
+ * rope's line to the post, in front of it; two turns down round it; round behind and up across the front of them,
+ * wider, over them; and the end, hanging down the far side.
+ *
+ * (Nothing is made here but numbers: this runs every frame the knots tie, and a small array and a function for each of
+ * its points came to some hundred megabytes for one knotting, which Safari holds on to. An iPhone short of memory
+ * throws the page away, or leaves its canvases empty.)
  */
-function knotPath(u, k, rp, side) {
+const ENDS = [.08, .42, .14, .16, .2];   // each piece's share of it
+const WHOLE = ENDS.reduce((sum, share) => sum + share, 0);
+export function knotPath(k, rp, side, out) {
   // Loose to tight: thrown wide and open, closing in, a squeeze as it cinches, then settled.
   const cinch = smooth((k - .32) / .46);
   const squeeze = 1 - .14 * Math.sin(Math.PI * cinch);
@@ -83,37 +89,44 @@ function knotPath(u, k, rp, side) {
   // The end swings down to rest: flung out, then a damped swing (on the knot's own clock, so it plays as it ties).
   const settle = clamp((k - .7) / .3, 0, 1);
   const swing = (1 - smooth((k - .55) / .2)) * 1.25 + .28 * Math.exp(-4.5 * settle) * Math.cos(11 * settle) * (settle > 0 ? 1 : 0);
-  const tail = rp * 8 + 4;
-  // Round the post: angle `f` from the front (0), toward the far side first; on radius `r`, `y` down.
-  const round = (f, r, y) => [-side * r * Math.sin(f), y, r * Math.cos(f)];
+  const tail = rp * 8 + 4, dx = -side * Math.sin(swing), dy = -Math.cos(swing);
   const W = 4 * Math.PI;                                       // the two turns
-  const pieces = [
-    // In, along the line, coming forward of the post to pass in front of it.
-    [.08, t => [side * lead * (1 - t), 0, a * smooth(t)]],
+  const N = KNOT.raw;
+  for (let i = 0, o = 0; i <= N; i++, o += 3) {
+    let at = i / N * WHOLE, piece = 0;
+    while (piece < 4 && at > ENDS[piece]) at -= ENDS[piece++];
+    const t = at / ENDS[piece];
+    if (piece === 0) {
+      // In, along the line, coming forward of the post to pass in front of it.
+      out[o] = side * lead * (1 - t); out[o + 1] = 0; out[o + 2] = a * smooth(t);
+      continue;
+    }
+    // Round the post: angle `f` from the front (0), toward the far side first; on radius `r`, `y` down.
+    let f, r, y;
     // Two turns, down the post.
-    [.42, t => round(t * W, a, -pitch * 2 * t)],
+    if (piece === 1) { f = t * W; r = a; y = -pitch * 2 * t; }
     // Round the back, a little lower, and out to the crossing turn's radius.
-    [.14, t => round(W + t * 1.5 * Math.PI, a + (outer - a) * smooth(t), -pitch * (2 + .3 * smooth(t)))],
+    else if (piece === 2) { f = W + t * 1.5 * Math.PI; r = a + (outer - a) * smooth(t); y = -pitch * (2 + .3 * smooth(t)); }
     // Up across the front of the turns, over them: the hitch's X. Ends on the far side, at the top.
-    [.16, t => round(W + 1.5 * Math.PI + t * Math.PI, outer, -pitch * 2.3 * (1 - smooth(t)) - pitch * .15 * smooth(t))],
+    else if (piece === 3) { f = W + 1.5 * Math.PI + t * Math.PI; r = outer; y = -pitch * 2.3 * (1 - smooth(t)) - pitch * .15 * smooth(t); }
     // The end, hanging down the far side, swinging out from it.
-    [.2, t => {
-      const [x0, y0, z0] = round(W + 2.5 * Math.PI, outer, -pitch * .15);
-      const angle = swing;
-      const dx = -side * Math.sin(angle), dy = -Math.cos(angle);
+    else { f = W + 2.5 * Math.PI; r = outer; y = -pitch * .15; }
+    let x = -side * r * Math.sin(f), z = r * Math.cos(f);
+    if (piece === 4) {
       // Leaves the turn going back round the post, then falls.
       const bend = 1 - (1 - t) ** 2;
-      return [x0 + dx * tail * t * bend + -side * rp * .6 * t, y0 + dy * tail * t * bend - rp * .8 * t, z0 - rp * 1.6 * Math.sin(Math.PI * Math.min(1, t * 1.6)) * (1 - t)];
-    }],
-  ];
-  const total = pieces.reduce((sum, [w]) => sum + w, 0);
-  let at = u * total;
-  for (const [w, f] of pieces) {
-    if (at <= w) return f(at / w);
-    at -= w;
+      x += dx * tail * t * bend + -side * rp * .6 * t;
+      y += dy * tail * t * bend - rp * .8 * t;
+      z -= rp * 1.6 * Math.sin(Math.PI * Math.min(1, t * 1.6)) * (1 - t);
+    }
+    out[o] = x; out[o + 1] = y; out[o + 2] = z;
   }
-  return pieces[pieces.length - 1][1](1);
+  return out;
 }
+
+/** What a knot is worked out in, used over again: the path, how far along it each point is, and its middle line. */
+const PATH = new Float64Array((KNOT.raw + 1) * 3), LENGTHS = new Float64Array(KNOT.raw + 1);
+const CENTRES = Array.from({ length: KNOT.segments + 1 }, () => new THREE.Vector3());
 
 export default class RopeKnots {
   /**
@@ -217,22 +230,17 @@ export default class RopeKnots {
     const scale = this.scale, R = this.radius, rp = R * scale * KNOT.thick;
     const twist = knot.body.material.uniforms.uTwist?.value ?? 0;
     // The path, then spaced evenly along its length.
-    const pts = [], lengths = [0];
-    for (let i = 0; i <= raw; i++) {
-      pts.push(knotPath(i / raw, knot.k, rp, knot.side));
-      if (i) {
-        const [ax, ay, az] = pts[i - 1], [bx, by, bz] = pts[i];
-        lengths.push(lengths[i - 1] + Math.hypot(bx - ax, by - ay, bz - az));
-      }
+    const pts = knotPath(knot.k, rp, knot.side, PATH), lengths = LENGTHS, centres = CENTRES;
+    for (let i = 1, o = 3; i <= raw; i++, o += 3) {
+      const x = pts[o] - pts[o - 3], y = pts[o + 1] - pts[o - 2], z = pts[o + 2] - pts[o - 1];
+      lengths[i] = lengths[i - 1] + Math.sqrt(x * x + y * y + z * z);
     }
     const total = lengths[raw];
-    const centres = [];
     for (let i = 0, j = 0; i <= N; i++) {
       const want = total * i / N;
       while (j < raw - 1 && lengths[j + 1] < want) j++;
-      const f = (want - lengths[j]) / Math.max(1e-6, lengths[j + 1] - lengths[j]);
-      const [ax, ay, az] = pts[j], [bx, by, bz] = pts[j + 1];
-      centres.push(new THREE.Vector3(ax + (bx - ax) * f, ay + (by - ay) * f, az + (bz - az) * f));
+      const f = (want - lengths[j]) / Math.max(1e-6, lengths[j + 1] - lengths[j]), o = j * 3;
+      centres[i].set(pts[o] + (pts[o + 3] - pts[o]) * f, pts[o + 1] + (pts[o + 4] - pts[o + 1]) * f, pts[o + 2] + (pts[o + 5] - pts[o + 2]) * f);
     }
     // Frames carried along it without turning about it (so the strands twist only as the rope does).
     const T = new THREE.Vector3(), Np = new THREE.Vector3(), B = new THREE.Vector3(), radial = new THREE.Vector3();

@@ -3,10 +3,13 @@ import gsap from 'gsap';
 import { ABOUT, PERSON } from '../../content/site.js';
 import { stage } from '../../webgl/stage/DotStage.js';
 import { aboutScreens } from '../../webgl/stage/aboutTransition.js';
-import { moreTransition, MORE_SCREENS } from '../../webgl/stage/moreTransition.js';
+import { moreTransition, MORE_SCREENS, RING_READY } from '../../webgl/stage/moreTransition.js';
 import { reducedMotion } from '../../brand/motion.js';
+import { onScreenResize } from '../../lib/viewport.js';
+import { LITE } from '../../lib/device.js';
 import Words from '../ui/Words.jsx';
 import Process from '../process/Process.jsx';
+import RingHold from './RingHold.jsx';
 import './About.css';
 
 const { card: CARD, line: LINE, process: PROCESS, more: MORE } = ABOUT;
@@ -25,21 +28,23 @@ const ROWS_MORE = [
   ABOUT.bench.items.map(item => item.text).join('   }   '),
   `${PERSON.name}   ${PERSON.role}   ${PERSON.city}   ${MORE.where}   ` + MORE.tools.map(tool => `{${tool}}`).join(' '),
 ].map(row => row.toUpperCase());
-const ENGRAVING = [
-  `${PERSON.name} — ${PERSON.mark} — ${PERSON.role} — ${PERSON.city} — ${MORE.where}`,
-  `${ABOUT.numbers.slice(0, 3).map(item => `${figure(item)} ${item.label}`).join(' · ')} · ${PROCESS.title.join(' ')} :)`,
-].map(line => line.toUpperCase());
+/** The ring's writing, once round it. */
+const ENGRAVING = [MORE.ring, `${PERSON.name}, ${PERSON.role.toLowerCase()}`];
 
 /** How many times each row is said over (enough to cover the widest screen as it runs), and how fast each runs (of the scroll). */
 const TRACK_COPIES = 4, MORE_SPEED = [.32, .44, .26, .38];
 /** Where (screens into the pinned stretch after the process) the rows start running with the scroll: as they rise. */
 const MORE_ROWS_FROM = 1.72;
 
-/** The small words beside the title, for each stop: three rows, as the poster's are. */
+/**
+ * The small words beside the title, for each stop: three rows, as the poster's are. (On a narrow screen they are set
+ * level under it, where he was on a line of its own and the year left to the poster: About.css about__dot, about__when.)
+ */
 const ROWS = [
-  item => <><b>{item.where}</b> · {item.role}</>,
+  item => <><b>{item.where}</b><span className="about__dot"> · </span>{item.role}</>,
   item => item.text,
-  item => <>{item.place} · <b>{item.year}{item.span ? `, ${item.span}` : ''}</b></>,
+  item => (item.span ? <>{item.place} · <b><span className="about__when">{item.year}, </span>{item.span}</b></>
+    : <>{item.place}<span className="about__when"> · <b>{item.year}</b></span></>),
 ];
 
 /**
@@ -78,10 +83,20 @@ const documentTop = element => {
   return top;
 };
 
+/**
+ * The about's screen coming up under the work. On a touch screen the coin and the ring of reviews, which are drawn,
+ * would come a frame or more behind it as the finger moves the page (as the rope did: components/journey LEAVING). So
+ * there it is pinned a screen early, over the work, and brought up from below by the stage (`onArrive`), in the same
+ * frame it draws them in: the section is a screen taller, and starts that screen higher.
+ */
+const ARRIVING = LITE;
+
 export default function About() {
   const rootRef = useRef(null);
   const pinRef = useRef(null);
   const moreRef = useRef(null);
+  /** Lets the ring be taken hold of, or not (RingHold sets it). */
+  const holdRing = useRef(null);
   const [stop, setStop] = useState(0);
   /** Which of his sides the coin on the card shows: 'engineer', 'artist', or null (not there yet). */
   const [side, setSide] = useState(null);
@@ -96,11 +111,14 @@ export default function About() {
   const draw = () => {
     const root = rootRef.current, at = along.current, n = LINE.stops.length;
     if (!root) return;
+    const REST = (ROWS.length - 1) * .07;
     root.querySelectorAll('[data-stop-i]').forEach(node => {
       const off = at - Number(node.dataset.stopI) - Number(node.dataset.row) * .07, shown = clamp01((.5 - Math.abs(off)) / .18);
       node.style.opacity = shown.toFixed(3);
       node.style.visibility = shown > 0 ? 'visible' : 'hidden';
-      node.style.transform = `translateX(${(Math.max(-1, Math.min(1, off)) * 46).toFixed(2)}px)`;
+      // (The rows' stagger taken off it, or at a stop each would rest a little left of the one above.)
+      const slide = Math.sign(off) * Math.max(0, Math.min(1, Math.abs(off)) - REST);
+      node.style.transform = `translateX(${(slide * 46).toFixed(2)}px)`;
     });
     const melt = at > 0 && at < n - 1 ? at - Math.floor(at) : 0;
     root.querySelectorAll('.about__arrow > span').forEach((arrow, k) => {
@@ -277,6 +295,14 @@ export default function About() {
       if (size < natural) root.style.setProperty('--coin-fit', `${size}px`);
       root.style.setProperty('--ring-room', `${Math.ceil(stage.ringBelow(size / 2) + clear)}px`);
     };
+    // How far below its place its screen still is (px), where the stage brings it up (ARRIVING).
+    let below = null;
+    const arrive = px => {
+      if (px === below) return;
+      below = px;
+      pin.style.transform = px ? `translate3d(0, ${px}px, 0)` : '';
+    };
+    if (ARRIVING) arrive(pin.offsetHeight);
     const measure = () => {
       fitCoin();
       const spot = selector => {
@@ -286,9 +312,11 @@ export default function About() {
       // (The coin leaves for the process from where it stands as the wheel: no stop on the way.)
       const piece = spot('.about__spot--line');
       stage.setAbout({
-        top: documentTop(root),
-        height: root.offsetHeight,
+        // (Where its screen is all the way up, less the screen it is pinned early: ARRIVING.)
+        top: documentTop(root) + (ARRIVING ? pin.offsetHeight : 0),
+        height: root.offsetHeight - (ARRIVING ? pin.offsetHeight : 0),
         vh: pin.offsetHeight,
+        onArrive: ARRIVING ? arrive : undefined,
         card: spot('.about__spot--card'),
         line: spot('.about__spot--line'),
         piece,
@@ -319,14 +347,21 @@ export default function About() {
     requestAnimationFrame(measure);
     document.fonts?.ready.then(measure);
     // The about's place on the page moves with everything above it (the journey is sized in screens).
-    const observer = new ResizeObserver(measure);
+    // (Only if it has: the page grows and shrinks below it too, with each question of the form.)
+    let place = '';
+    const observer = new ResizeObserver(() => {
+      const now = [documentTop(root), root.offsetHeight, pin.offsetWidth, pin.offsetHeight, documentTop(moreRef.current), moreRef.current.offsetHeight].join();
+      if (now === place) return;
+      place = now;
+      measure();
+    });
     observer.observe(root);
     observer.observe(pin);
     observer.observe(document.body);
-    window.addEventListener('resize', measure);
+    const stopResize = onScreenResize(measure);
     return () => {
       observer.disconnect();
-      window.removeEventListener('resize', measure);
+      stopResize();
       stage.setAbout(null);
     };
   }, []);
@@ -351,6 +386,7 @@ export default function About() {
       frame = 0;
       const m = (window.scrollY - top) / vh, t = moreTransition(m, reducedMotion);
       // The thread: from the ring's middle out to either rail; then the band opening from it.
+      holdRing.current?.(m >= RING_READY[0] && m < RING_READY[1]);
       const left = centre * (1 - t.thread) * 100, right = (1 - centre) * (1 - t.thread) * 100;
       const open = t.open;
       band.style.visibility = t.thread > 0 ? 'visible' : 'hidden';
@@ -376,7 +412,8 @@ export default function About() {
   return (
     <>
       <section className="about" id="about" ref={rootRef}
-        style={{ height: `${100 + screens * 100}vh` }} aria-labelledby="about-title"
+        // (The screen it is pinned early, over the one the work leaves by: their margins are one, the greater of them.)
+        style={{ height: `${100 + (screens + (ARRIVING ? 1 : 0)) * 100}vh`, marginTop: ARRIVING ? '-200vh' : undefined }} aria-labelledby="about-title"
         data-stop={stop} data-layer="none" data-card="on" data-line="off" data-pop="off">
         <div className="about__pin" ref={pinRef}>
           {/* Heads: the coin turns over to the portrait under the title (the stage draws it in .about__spot--card). */}
@@ -433,6 +470,8 @@ export default function About() {
                   ))}
                 </div>
                 <div className="about__arrows">{ROWS.map((_, r) => <span className="about__arrow" key={r}><span>→</span></span>)}</div>
+                {/* (The year and the title: one block, for a narrow screen to lean by itself.) */}
+                <div className="about__poster">
                 <div className="about__year">
                   <div className="about__year-in">
                     <div className="about__years">{LINE.stops.map(item => <span key={item.id}>{item.year}</span>)}</div>
@@ -441,6 +480,7 @@ export default function About() {
                 <div className="about__big">
                   {LINE.title.map(row => <span className="about__big-row" key={row}><span className="about__big-in">{row}</span></span>)}
                 </div>
+                </div>
               </div>
               {/* (All of it at once, for a screen reader.) */}
               <ol className="about__stops">
@@ -448,10 +488,7 @@ export default function About() {
                   <li key={item.id}>{item.year}: {item.where}, {item.role}, {item.place}{item.span ? `, ${item.span}` : ''}. {item.text}</li>
                 ))}
               </ol>
-              <p className="about__foot">
-                <span>{LINE.lede}</span>
-                <span className="about__count" aria-hidden="true">{String(stop + 1).padStart(2, '0')} / {String(LINE.stops.length).padStart(2, '0')}</span>
-              </p>
+              <p className="about__foot"><span>{LINE.lede}</span></p>
             </div>
           </div>
 
@@ -477,6 +514,7 @@ export default function About() {
             ))}
           </div>
           <div className="about-more__spot" aria-hidden="true" />
+          <RingHold show={holdRing} label={MORE.ringHint} />
         </div>
       </section>
     </>

@@ -3,7 +3,7 @@ import { STICKER_VERTEX, STICKER_FRAGMENT } from '../bookShaders.js';
 import { blankSticker, drawSticker, stickerImages } from './stickerArt.js';
 import { afterLoader } from '../../gpuWork.js';
 import { reducedMotion } from '../../../brand/motion.js';
-import { softwareGL } from '../../../lib/device.js';
+import { LITE, softwareGL } from '../../../lib/device.js';
 
 /**
  * The stickers on the book's covers (JOURNAL.stickers), for the reader to peel
@@ -94,9 +94,9 @@ export default class Stickers {
    * `covers`: the two cover meshes; `shared`: the book's shared uniforms;
    * `board`: { thickness, bow, x0, x1, half } of a cover in page lengths (`bow`
    * the book's own uniform, as it bows now: Book.bow);
-   * `list`: JOURNAL.stickers; `onChange`: something needs drawing.
+   * `list`: JOURNAL.stickers; `onChange`: something needs drawing; `onPicture`: a sticker's own picture is drawn.
    */
-  constructor({ covers, shared, board, list, onChange }) {
+  constructor({ covers, shared, board, list, onChange, onPicture = onChange }) {
     this.covers = covers;
     this.board = board;
     this.onChange = onChange;
@@ -105,8 +105,8 @@ export default class Stickers {
     this.drag = null;
     this.hovered = null;
     // Fine enough to bend round a curl, and to take the coin's round edge where it lies over it.
-    // (Half as fine each way where the CPU draws every triangle: lib/device softwareGL.)
-    const grid = softwareGL() ? 32 : 64;
+    // (Half as fine each way on a phone, and where the CPU draws every triangle: lib/device.)
+    const grid = LITE || softwareGL() ? 32 : 64;
     this.geometry = new THREE.PlaneGeometry(1, 1, grid, grid);
     /** The coin in its seat, for the stickers on the front cover to lie over (setCoin): x, z, radius, height. */
     this.coin = new THREE.Vector4(0, 0, 1, 0);
@@ -157,6 +157,7 @@ export default class Stickers {
         uThick: { value: board.thickness },
         uBow: board.bow,
         uLayer: { value: 0 },
+        uLevel: { value: 0 },
         uLift: { value: 0 },
         uPeelEdge: { value: item.edge },
         uPeelDir: { value: item.dir },
@@ -173,7 +174,15 @@ export default class Stickers {
         vertexShader: STICKER_VERTEX, fragmentShader: STICKER_FRAGMENT,
         uniforms: { ...shared, ...own, uShadow: { value: 0 } },
         side: THREE.DoubleSide,
+        // Its cut edge smoothed by the canvas's own samples; the canvas stays as solid under it as it was.
+        alphaToCoverage: true,
+        blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor,
+        blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor,
         polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+        // The topmost is drawn first and keeps its pixels: a sticker draws only where none above it has (`stencilRef`,
+        // its place in the pile, set by `update`). So one under another cannot come up through it at any angle,
+        // however their meshes cut the bend round the coin: the depth buffer only tells them from the book and the coin.
+        stencilWrite: true, stencilFunc: THREE.GreaterEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
       }));
       item.shadow = new THREE.Mesh(this.geometry, new THREE.ShaderMaterial({
         vertexShader: STICKER_VERTEX, fragmentShader: STICKER_FRAGMENT,
@@ -194,8 +203,8 @@ export default class Stickers {
       item.art = drawSticker(item.spec, { colour: item.art.colour, finish: item.art.finish });
       item.map.needsUpdate = true;
       item.skin.needsUpdate = true;
-      this.onChange?.();
-    }, 'sticker'))), 'sticker pictures');
+      onPicture?.();
+    }, 'sticker', true))), 'sticker pictures', true);
   }
 
   /**
@@ -606,13 +615,16 @@ export default class Stickers {
       // apart (about a pixel: a sticker's thickness) for the depth buffer to tell them apart where they overlap. Only
       // as high as the stickers really under it (stack): one with nothing under it lies a hair off the board, or the
       // coin's face, however many were stuck down before it (by its rank alone, the fifth floated half the coin's
-      // height clear of it). And drawn in order, each pulled a step nearer than the one before, by more where it
+      // height clear of it). And each pulled a step nearer than the one before, by more where it
       // slopes (over the coin's rim, the book turned edge on), so two never mix where they lie on one another, on any
       // screen's depth buffer; the first step already stronger than the coin face's own pull (DotStage faces,
       // units -4), so a sticker lying right on the coin is drawn over it. (Laid flatter as the covers close in on
       // each other: Book, `flat`.)
       u.uLayer.value = (.0006 + stack.get(item) * .003) * (1 - this.flat * .9);
-      item.mesh.renderOrder = 2 + rank * .01;
+      u.uLevel.value = stack.get(item);
+      // The top of the pile first, and under it only where it is not (the stencil, above).
+      item.mesh.renderOrder = 3 - rank * .01;
+      item.mesh.material.stencilRef = rank + 1;
       item.mesh.material.polygonOffsetFactor = -2 - rank;
       item.mesh.material.polygonOffsetUnits = -6 - rank * 4;
     });

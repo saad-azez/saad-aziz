@@ -17,12 +17,14 @@ export function ropeTransition(progress, reduced = false) {
 
 // Laid across the copy (turned a quarter turn, so its x is the screen's up), the rope sags: a little of itself
 // (uDroop, px at its middle), and under the coin's weight to a point where the coin stands (uLoad px, at uLoadS
-// along it), straight from each end, as a rope does under a load. The stage's sagAt is the same sum.
+// along it), straight from each end, as a rope does under a load; let go of (uLoose 1), it is a curve, with no point
+// to it. The stage's sagAt is the same sum.
 const ROPE_SAG = /* glsl */ `
-uniform float uLoad, uLoadS, uDroop;
+uniform float uLoad, uLoadS, uDroop, uLoose;
 float ropeSag(float s) {
   float c = clamp(uLoadS, .02, .98);
-  return uLoad * min(s / c, (1.0 - s) / (1.0 - c)) + uDroop * 4.0 * s * (1.0 - s);
+  float v = min(s / c, (1.0 - s) / (1.0 - c));
+  return uLoad * v * (1.0 + uLoose * (1.0 - v)) + uDroop * 4.0 * s * (1.0 - s);
 }
 `;
 

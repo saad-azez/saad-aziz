@@ -32,7 +32,7 @@ export const PERSON = {
    * leave a string empty to hide that one.
    */
   hire: [
-    { label: 'Fiverr', href: 'https://www.fiverr.com/s/DmQ4AxN' },
+    { label: 'Fiverr', href: 'https://www.fiverr.com/saadi_i' },
     { label: 'Upwork', href: '' },
     { label: 'Contra', href: 'https://contra.com/saadaziz' },
   ],
@@ -91,7 +91,7 @@ export const TITLE_BLOCK = {
  * `credit` names a collaborator, with a link.
  */
 export const WORK = {
-  title: 'Open it anywhere.',
+  title: 'Work',
   projects: [
     {
       id: 'blackletter',
@@ -336,11 +336,14 @@ export const ABOUT = {
   ],
   /**
    * After the process: the band of words and the coin become a ring (components/about), set from the numbers, the
-   * bench and PERSON; `where` is the city's place on the map (Islamabad), `tools` what he builds with, in its row.
+   * bench and PERSON; `where` is the city's place on the map (Islamabad), `tools` what he builds with, in its row;
+   * `ring`, what begins the ring's writing (after the line on a certain other ring); `ringHint`, what the pointer's companion says by it.
    */
   more: {
     label: 'Saad in numbers, and what else he makes',
     where: '33°41′N 73°03′E',
+    ring: 'One developer to build them all',
+    ringHint: 'Grab it · give it a spin',
     tools: ['React', 'Angular', 'TypeScript', 'Three.js', 'Webflow', 'Framer', 'Spline', 'Blender', 'GSAP'],
   },
   bench: {

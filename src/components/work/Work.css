@@ -13,15 +13,15 @@
   z-index: 1;
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(300px, .75fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   column-gap: clamp(28px, 4vw, 72px);
   /* Below the site header, which stays on top (--site-header, measured by Journey). */
   /* (Clear at the bottom of the strip a phone's address bar can cover: the pinned screen is the full height, Journey.css.) */
   --bar: calc(100vh - 100svh);
   padding: calc(var(--site-header, 0px) + clamp(16px, 2.6svh, 32px)) var(--frame-inset) calc(clamp(18px, 3svh, 36px) + var(--bar));
 }
-.work__header { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; gap: 24px; }
-.work__title { margin: 0; font: 400 clamp(26px, 2.5vw, 40px)/1.05 var(--font-editorial); color: var(--ink); letter-spacing: -.02em; }
+/* Read out, never shown. */
+.work__title { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* The rolodex's room: the stage draws it centred here. It is taken in the hand (drag to turn, flick to spin); resting over it, the page on show comes out. */
 /* On a touch screen the finger is shared with the page's scroll by the touch's first move (Work.jsx), not by touch-action. */
 .work__stage { min-height: 0; cursor: grab; touch-action: auto; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -36,21 +36,14 @@
   translate: -50% -50%; pointer-events: none; cursor: grab; touch-action: auto; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .journey[data-holdable="true"] .work__hold { pointer-events: auto; }
 /*
- * "Look closer": on a touch screen, where the open book is small, the way to lift its page out (PageViewer). At the
- * foot of the book's room (Journey: --room-x, --room-bottom), once the book is open and the project in. A button
- * like every other on the site (RingButton: the logo's ring, the ↗ of "Visit site"), on the ground's colour so it
- * reads over the pages. Never on a screen with a pointer that hovers: the book is big enough there.
+ * "Look closer": on a touch screen, where the open book is small, the way to lift its page out (PageViewer). It is with
+ * the copy, never over the book: at the right of the arrows' row, or, on a phone, of the line saying what I did. A
+ * button like every other on the site (RingButton: the logo's ring, the ↗ of "Visit site"). Never on a screen with a
+ * pointer that hovers: the book is big enough there.
  */
 .work__peek { display: none; }
 @media (hover: none) {
-  .work__peek {
-    --ring-size: 38px;
-    position: absolute; z-index: 3; left: var(--room-x, 50%); top: var(--room-bottom, 50%);
-    display: inline-flex; translate: -50% -100%; padding: 0 1.4em;
-    border-radius: 999px; background: var(--ground); font-size: 14px;
-    opacity: 0; pointer-events: none; transition: opacity .4s ease;
-  }
-  .journey.is-revealed .work__peek { opacity: 1; pointer-events: auto; }
+  .work__peek { --ring-size: 40px; position: absolute; right: 0; bottom: var(--copy-foot); display: inline-flex; padding: 0 1.2em; font-size: 14px; white-space: nowrap; }
 }
 .work[data-dragging="true"] .work__stage, .work[data-dragging="true"] .work__hold { cursor: grabbing; }
 
@@ -61,10 +54,9 @@
 .work__lead { align-self: center; min-width: 0; padding: 24px 0; }
 
 
-.work__header, .work__copy, .work__lead { opacity: var(--entry); transform: translateY(calc((1 - var(--entry)) * 22px)); }
-.work__header { --entry: var(--title-reveal, 0); }
+.work__copy, .work__lead { opacity: var(--entry); transform: translateY(calc((1 - var(--entry)) * 22px)); }
 .work__copy, .work__lead { --entry: var(--names-reveal, 0); }
-.work__copy { align-self: center; min-width: 0; padding: 24px 0; position: relative; }
+.work__copy { --copy-foot: 24px; align-self: center; min-width: 0; padding: 24px 0 var(--copy-foot); position: relative; }
 /*
  * The lines about the shut book, either side of it where it stands in the middle of the room under the
  * header. The room starts at --shut-top and the gap between them is the shut book's size, both as the stage
@@ -100,7 +92,6 @@
 /* Words that rise one after another with their line's reveal (--reveal), and fall back the same way. */
 .work__words .w { display: inline-block; white-space: pre; --t: clamp(0, calc(var(--reveal, 1) * 2.7 - var(--i) * .03), 1);
   opacity: var(--t); transform: translateY(calc((1 - var(--t)) * .6em)) rotate(calc((1 - var(--t)) * 3deg)); filter: blur(calc((1 - var(--t)) * 6px)); }
-.work__title.work__words { --reveal: var(--title-reveal, 0); }
 /*
  * Out of the way before the book opens (--leave-reveal, coinTransition LEAVE): the lines either side slide off
  * outward, away from the book, a word at a time from the first, tipping and blurring as they go (above and below
@@ -121,7 +112,7 @@
 .work__intro-side--end { --out-x: 64px; --out-r: 5deg; }
 /* No room either side of it on a narrow or upright screen: above and below it instead. */
 @media (max-width: 600px), (max-aspect-ratio: 4/5) {
-  .work__intro { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) calc(var(--book-h) + 2 * var(--intro-gap)) minmax(0, 1fr); --intro-gap: clamp(10px, 1.8svh, 24px); }
+  .work__intro { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) calc(var(--book-h) + 2 * var(--intro-gap)) minmax(0, 1fr); --intro-gap: clamp(20px, 3.2svh, 32px); }
   .work__intro-side { justify-self: center; text-align: center; }
   .work__intro-side--start { grid-column: 1; grid-row: 1; align-self: end; }
   .work__intro-side--start .work__intro-lead { margin: 0 auto; }
@@ -160,8 +151,8 @@
 .work__rope { height: clamp(64px, 6vw, 92px); }
 /*
  * The tools hang from the rope as tags on threads, each where the coin stops over it (DotStage station: evenly
- * along the rope, .08 of it clear of each post), sagging with the rope as it gives under the coin (--rope-c, --rope-dip, --rope-droop from the
- * stage: the same sum as the rope's own, ropeDissolve ROPE_SAG). More than three take turns, short thread and long,
+ * along the rope, .08 of it clear of each post), sagging with the rope as it gives under the coin (Work.jsx hangRef
+ * moves them: the same sum as the rope's own, ropeDissolve ROPE_SAG). More than three take turns, short thread and long,
  * so their names never run into each other. The one on the coin's face is lit, and swings as the coin comes over it.
  */
 .work__tools { --n: 1; position: relative; height: 2.9em; padding: 0; margin: 0; list-style: none; font-size: 11px; opacity: var(--details-reveal, 0); }
@@ -173,9 +164,8 @@
 .work__tools::after { right: -5px; }
 .work__tool {
   --s: calc(.08 + .84 * (var(--i, 0) + .5) / var(--n));
-  --c: clamp(.02, var(--rope-c, .5), .98);
   position: absolute; top: -3px; left: calc(var(--s) * 100%);
-  translate: -50% calc((var(--rope-dip, 0) * min(var(--s) / var(--c), (1 - var(--s)) / (1 - var(--c))) + var(--rope-droop, 0) * 4 * var(--s) * (1 - var(--s))) * 1px);
+  translate: -50% 0;
   transform-origin: 50% 0;
   color: var(--ink-3); transition: color .35s ease;
 }
@@ -214,40 +204,44 @@
 /* Tablets held upright: the book above the project, as on a phone, but at the full type sizes; under it, the
    name on the left and the rest of the project beside it, so the copy is short and the book has the height. */
 @media (min-width: 601px) and (max-width: 1100px) and (max-aspect-ratio: 4/5) {
-  .work, .work--centre { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; row-gap: clamp(12px, 2svh, 28px); }
-  .work--centre { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); grid-template-rows: auto minmax(0, 1fr) auto; column-gap: clamp(24px, 4vw, 48px); }
-  .work--centre .work__stage { grid-column: 1 / -1; grid-row: 2; }
-  .work--centre .work__lead { grid-column: 1; grid-row: 3; align-self: start; padding: 0; }
-  .work--centre .work__copy { grid-column: 2; grid-row: 3; align-self: start; }
-  .work__copy { padding: 0 0 8px; }
+  .work, .work--centre { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; row-gap: clamp(12px, 2svh, 28px); }
+  .work--centre { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); grid-template-rows: minmax(0, 1fr) auto; column-gap: clamp(24px, 4vw, 48px); }
+  .work--centre .work__stage { grid-column: 1 / -1; grid-row: 1; }
+  .work--centre .work__lead { grid-column: 1; grid-row: 2; align-self: start; padding: 0; }
+  .work--centre .work__copy { grid-column: 2; grid-row: 2; align-self: start; }
+  .work__copy { --copy-foot: 8px; padding: 0 0 var(--copy-foot); }
   .work__summary, .work__made { max-width: 60ch; }
 }
+/*
+ * Phones: the book across the top, then the name, what I did with "Look closer" beside it, all of the summary, the rope,
+ * and the way to the site with the arrows. What the copy does not need is the book's. Sizes that give on a short
+ * screen go by its height with the bars showing (svh), which does not change as they come and go.
+ */
 @media (max-width: 600px) {
-  .work, .work--centre { grid-template-columns: 1fr; grid-template-rows: auto minmax(150px, 1fr) auto; gap: 8px; padding-top: calc(var(--site-header, 0px) + 14px); padding-bottom: calc(24px + var(--bar)); }
-  .work--centre { grid-template-rows: auto minmax(130px, 1fr) auto auto; }
+  .work, .work--centre { --peek: 36px; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(110px, 1fr) auto auto; gap: 0; padding-top: var(--site-header, 0px); padding-bottom: calc(clamp(12px, 2.4svh, 24px) + var(--bar)); }
+  .work--centre .work__stage { order: 1; margin-bottom: clamp(6px, 1.6svh, 14px); }
   .work__lead { order: 2; padding: 0; }
-  /* The names take the room of the longest (all are laid in one place): a short one sits on the copy, the room left over goes under the book. */
-  .work__lead .work__projects { align-items: end; }
-  .work--centre .work__stage { order: 1; }
   .work--centre .work__copy { order: 3; }
-  .work--centre .work__name { font-size: clamp(34px, 10vw, 48px); }
-  .work__title { font-size: 24px; }
+  .work--centre .work__name { margin-bottom: 0; font-size: clamp(32px, min(10vw, 6svh), 48px); }
+  /* What I did, on a line as tall as "Look closer", which is at its other end. */
+  .work__role { display: flex; align-items: center; min-height: var(--peek); margin: 2px 0 4px; font-size: 14px; }
   .work__copy { padding: 0; }
-    .work__name { margin-bottom: 6px; font-size: clamp(34px, 10vw, 48px); }
-  .work__role { margin-bottom: 8px; font-size: 14px; }
-  .work__summary { max-width: none; font-size: 13px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-  .work__made { margin-top: 12px; max-width: none; }
-  .work__rope { height: 58px; }
-  .work__also, .work__credit { font-size: 11px; }
-  .work__actions { margin-top: 12px; }
+  .work__summary { max-width: none; font-size: 14px; line-height: 1.45; text-wrap: pretty; }
+  .work__made { margin-top: clamp(4px, 1.4svh, 12px); max-width: none; }
+  .work__rope { height: clamp(44px, 7svh, 60px); }
+  .work__also, .work__credit { margin-top: 8px; font-size: 12px; }
   /* The arrows on the row of the way to the site, at its right, for the height (with no way to the site, room is kept for them). */
   .work__nav { position: absolute; right: 0; bottom: 0; margin: 0; }
   /* The projects' copy is all laid in one place, as tall as the longest: the way to the site goes to the foot of
      it in every one, on the arrows' row, and any room left over is between it and the rest. */
   .work__copy .work__project { display: flex; flex-direction: column; }
-  .work__copy .work__actions { margin-top: auto; padding-top: 12px; }
+  .work__copy .work__actions { margin-top: auto; padding-top: clamp(6px, 1.2svh, 14px); }
   .work__copy .work__project:not(:has(.work__actions)) { padding-bottom: 52px; }
-  .work__step { --ring-size: 40px; font-size: 15px; }
+  .work__step { --ring-size: 44px; font-size: 16px; }
+}
+@media (max-width: 600px) and (hover: none) {
+  .work__role { padding-right: 124px; }
+  .work__peek { --ring-size: var(--peek); bottom: calc(100% + 4px); padding: 0 1.05em; font-size: 13px; }
 }
 @media (max-height: 700px) and (min-width: 601px) {
   .work__name { font-size: 44px; margin-bottom: 8px; }
@@ -255,38 +249,37 @@
   .work__made { margin-top: 12px; }
 }
 /* Small phones: less of everything, and the last line about the shut book left out. */
-@media (max-width: 600px) and (max-height: 700px) {
-  .work__intro-lead { font-size: 26px; }
-  .work__intro-body { font-size: 12px; }
-  .work__intro-hint { font-size: 12px; }
-  .work__intro-hint + .work__intro-hint { display: none; }
-  .work--centre .work__name, .work__name { font-size: 30px; margin-bottom: 4px; }
-  .work__role { margin-bottom: 6px; font-size: 13px; }
-  .work__summary { font-size: 12.5px; -webkit-line-clamp: 2; }
-  .work__rope { height: 50px; }
+@media (max-width: 600px) {
+  html[data-low~="700"] .work__intro-lead { font-size: 26px; }
+  html[data-low~="700"] .work__intro-hint { font-size: 12px; }
+  html[data-low~="700"] .work__intro-hint + .work__intro-hint { display: none; }
 }
 /*
- * Phones held sideways: hardly any height. The work's title goes over the name only, so the book and the
- * project's copy have the whole height under the site header; the summary is a few lines, the rope, its tags
+ * Phones held sideways: hardly any height. The book and the project's copy have the whole height
+ * under the site header; the summary is set small, the rope, its tags
  * and the buttons are tighter, and the lines about the shut book smaller.
  */
 @media (max-height: 520px) and (orientation: landscape) {
   .work { padding-top: calc(var(--site-header, 0px) + 8px); padding-bottom: calc(10px + var(--bar)); }
-  .work__header { grid-column: 1; grid-row: 1; }
-  .work__title { font-size: 22px; }
-  .work__lead { grid-column: 1; grid-row: 2; padding: 0; }
+  .work--centre { grid-template-columns: minmax(130px, .6fr) minmax(0, 1fr) minmax(200px, 1fr); }
+  .work__lead { grid-column: 1; grid-row: 1; padding: 0; }
   .work--centre .work__stage { grid-column: 2; grid-row: 1 / -1; }
-  .work--centre .work__copy { grid-column: 3; grid-row: 1 / -1; padding: 0; }
+  .work--centre .work__copy { grid-column: 3; grid-row: 1 / -1; --copy-foot: 0px; padding: 0; }
   .work--centre .work__name { font-size: clamp(26px, 4.4vw, 40px); margin-bottom: 4px; }
   .work__role { margin: 0; font-size: 13px; }
-  .work__summary { font-size: 12px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-  .work__made { margin-top: 6px; }
-  .work__rope { height: 44px; }
+  .work__summary { font-size: 12px; line-height: 1.4; }
+  .work__made { margin-top: 2px; }
+  .work__rope { height: 36px; }
   .work__tools { font-size: 10px; }
-  .work__also, .work__credit { margin-top: 4px; font-size: 11px; }
-  .work__actions { margin-top: 8px; }
+  .work__also, .work__credit { margin-top: 2px; font-size: 11px; }
+  .work__copy .work__actions { margin-top: auto; padding-top: 4px; }
   .work__actions .ring-btn--pill { --ring-size: 34px; font-size: 13px; }
-  .work__nav { margin-top: 8px; gap: 10px; }
+  /* The arrows on the row of the way to the site, as on a phone held upright; no "Look closer": the book has the whole
+     height here, and a tap on it does the same. */
+  .work__nav { position: absolute; right: 0; bottom: 0; margin: 0; gap: 10px; }
+  .work__peek { display: none; }
+  .work__copy .work__project { display: flex; flex-direction: column; }
+  .work__copy .work__project:not(:has(.work__actions)) { padding-bottom: 42px; }
   .work__step { --ring-size: 34px; font-size: 14px; }
   .work__intro-lead { font-size: clamp(24px, 4.4vw, 40px); }
   .work__intro-body { margin-bottom: 8px; font-size: 13px; line-height: 1.5; }
@@ -295,7 +288,6 @@
 }
 /* Big screens: the type, the rope and the buttons go on growing with the screen, in proportion to the book. */
 @media (min-width: 1600px) {
-  .work__title { font-size: clamp(40px, 2.3vw, 60px); }
   .work--centre .work__name { font-size: clamp(80px, 4.6vw, 120px); }
   .work__role { font-size: clamp(19px, 1.05vw, 26px); }
   .work__summary, .work__made { font-size: clamp(17px, 1vw, 24px); }
@@ -312,8 +304,13 @@
   .work__nudge { font-size: clamp(17px, .9vw, 22px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .work__header, .work__copy, .work__lead, .work__summary .w, .work__hang, .work__intro .w { transform: none; }
+  .work__copy, .work__lead, .work__summary .w, .work__hang, .work__intro .w { transform: none; }
   .work__intro .w { filter: none; }
   .work__nudge { translate: none; }
   .work__tool[data-on="true"] { animation: none; }
+}
+
+/* On a phone, no blur on what moves (as About.css). */
+@media (pointer: coarse), (max-width: 600px) {
+  .work__words .w, .work__intro .w { filter: none; }
 }

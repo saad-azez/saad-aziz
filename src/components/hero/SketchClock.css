@@ -84,26 +84,6 @@
 .hero__clock-pin { fill: currentColor; }
 .hero__clock-hand--second { stroke: var(--accent); }
 
-/* .hero__clock-bend — the header's line dipping out of the names' way. Script
-   places it over a masked-out stretch of the rule and draws the bowl; hidden
-   at rest, when the rule is whole again. */
-.hero__clock-bend {
-  position: absolute;
-  z-index: 1;
-  left: 0;
-  top: 0;
-  overflow: visible;
-  pointer-events: none;
-  visibility: hidden;
-}
-.hero__clock-bend-line {
-  fill: none;
-  stroke: var(--rule);
-  /* A touch over 1px: a curve spreads its ink across two pixel rows, so at
-     exactly 1px its slopes read lighter than the straight 1px rule beside it. */
-  stroke-width: 1.3;
-}
-
 /* .hero__clock-waves — the ringing, drawn rather than shaken: little arcs of
    vibration off both top corners, the way an old twin-bell alarm clock is
    drawn ringing. The clock never moves; script pulses the arcs. */
@@ -460,6 +440,10 @@
   pointer-events: none;
 }
 .hero__clock[data-afloat] .hero__clock-coin { opacity: 1; }
+/* Opened, the coin travels with the dial (script), over the sweep and under the drawing, and fades as it goes; closing,
+   it comes back under the dial as that lands ([data-homing]). It is never left behind as a second clock. */
+.hero__clock[data-big] .hero__clock-coin { z-index: 3; }
+.hero__clock[data-big]:not([data-homing]) .hero__clock-coin { opacity: 0; }
 /* The names on the curve, over whatever is under them. */
 /* Alone on its coin the dial does not grow under the pointer, so the names are
    set at the size the grow gives them in the header (27 x 1.3): as easy to read
@@ -500,7 +484,7 @@
   /* Opened: the two cards side by side, the names beneath, centred in the
      ring, between the city along its top and the time zone along its bottom.
      Sizes follow --r1, the ring's radius, and are set so the cards and all
-     five names (SECTIONS and Let's talk) fit inside both legends. */
+     six names (SECTIONS, the CV and Let's talk) fit inside both legends. */
   .hero__clock-portal-row {
     display: grid;
     grid-template-columns: auto auto;
@@ -512,17 +496,17 @@
   .hero__clock-card--hour { grid-area: hour; }
   .hero__clock-card--minute { grid-area: minute; }
   .hero__clock-card {
-    width: calc(var(--r1, 130px) * .36);
-    height: calc(var(--r1, 130px) * .4);
-    font-size: calc(var(--r1, 130px) * .27);
-    line-height: calc(var(--r1, 130px) * .4);
+    width: calc(var(--r1, 130px) * .3);
+    height: calc(var(--r1, 130px) * .33);
+    font-size: calc(var(--r1, 130px) * .2);
+    line-height: calc(var(--r1, 130px) * .33);
   }
-  .hero__clock-card-half > span { height: calc(var(--r1, 130px) * .4); }
-  .hero__clock-card-meridiem { font-size: calc(var(--r1, 130px) * .065); }
+  .hero__clock-card-half > span { height: calc(var(--r1, 130px) * .33); }
+  .hero__clock-card-meridiem { top: calc(var(--r1, 130px) * .018); left: calc(var(--r1, 130px) * .025); font-size: calc(var(--r1, 130px) * .05); }
   .hero__clock-portal-nav {
     grid-area: nav;
     gap: calc(var(--r1, 130px) * .01);
-    font-size: max(18px, calc(var(--r1, 130px) * .14));
+    font-size: max(16px, calc(var(--r1, 130px) * .14));
     line-height: 1.06;
   }
   .hero__clock-legend { font-size: 3.2px; }

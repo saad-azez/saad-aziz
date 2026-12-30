@@ -1,3 +1,4 @@
+import { TEXTURE_CANVAS } from '../../lib/device.js';
 import { ABOUT } from '../../content/site.js';
 import { SIZE } from '../coinMarks.js';
 
@@ -68,7 +69,7 @@ function rollLine(c, S, line, y, size, moved) {
  */
 export function coinWords(canvas, colour, from, to, u = 1) {
   if (canvas.width !== SIZE) canvas.width = canvas.height = SIZE;
-  const c = canvas.getContext('2d'), { size, font, ys } = setting(c, SIZE);
+  const c = canvas.getContext('2d', TEXTURE_CANVAS), { size, font, ys } = setting(c, SIZE);
   c.clearRect(0, 0, SIZE, SIZE);
   c.font = font;
   c.textAlign = 'center';

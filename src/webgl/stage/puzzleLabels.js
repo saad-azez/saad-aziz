@@ -20,16 +20,25 @@ function roomOf({ outline }) {
   const xs = outline.map(p => p[0]), ys = outline.map(p => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys);
   const nx = Math.ceil((Math.max(...xs) - x0) / GRID) + 1, ny = Math.ceil((Math.max(...ys) - y0) / GRID) + 1;
   const free = new Uint8Array(nx * ny), at = [];
+  // (The outline's stretches, laid out flat: each end, the way to the next and one over its length squared.)
+  const count = outline.length, line = new Float64Array(count * 5), clear = LABEL.clear ** 2;
+  outline.forEach(([bx, by], k) => {
+    const [ax, ay] = outline[(k + count - 1) % count], dx = bx - ax, dy = by - ay;
+    line.set([ax, ay, dx, dy, dx * dx + dy * dy || 1], k * 5);
+  });
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const x = x0 + i * GRID, y = y0 + j * GRID;
     let on = false, near = Infinity;
-    for (let k = 0, l = outline.length - 1; k < outline.length; l = k++) {
-      const [ax, ay] = outline[l], [bx, by] = outline[k], dx = bx - ax, dy = by - ay;
-      if ((ay > y) !== (by > y) && x < dx * (y - ay) / dy + ax) on = !on;
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-      near = Math.min(near, (x - ax - dx * t) ** 2 + (y - ay - dy * t) ** 2);
+    // (Too near any stretch of it is enough to know.)
+    for (let o = 0; o < line.length && near > clear; o += 5) {
+      const px = x - line[o], py = y - line[o + 1], dx = line[o + 2], dy = line[o + 3];
+      if ((py < 0) !== (py < dy) && px < dx * py / dy) on = !on;
+      let t = (px * dx + py * dy) / line[o + 4];
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const ex = px - dx * t, ey = py - dy * t, d = ex * ex + ey * ey;
+      if (d < near) near = d;
     }
-    if (!on || near <= LABEL.clear ** 2) continue;
+    if (!on || near <= clear) continue;
     free[j * nx + i] = 1;
     // (Not its knobs, which are no part of its middle.)
     if (Math.abs(x) < 1 / 3 && Math.abs(y) < 1 / 3) at.push([x, y]);

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { EASE, reducedMotion } from '../../brand/motion.js';
+import { onScreenResize } from '../../lib/viewport.js';
 import WordmarkScene from '../../webgl/hero/WordmarkScene.js';
 import { stage } from '../../webgl/stage/DotStage.js';
 import WordSwap from './WordSwap.jsx';
@@ -50,8 +51,8 @@ export default function Hero({ reveal, animateText, onReady }) {
     measure();
     const observer = new ResizeObserver(measure);
     if (wordRef.current) observer.observe(wordRef.current);
-    window.addEventListener('resize', measure);
-    return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
+    const stopResize = onScreenResize(measure);
+    return () => { observer.disconnect(); stopResize(); };
   }, []);
 
   useEffect(() => { sceneRef.current?.setVisible(reveal); }, [reveal]);
@@ -75,12 +76,12 @@ export default function Hero({ reveal, animateText, onReady }) {
       const lines = root.querySelectorAll('.hero__rule');
       const bottom = root.querySelectorAll('.hero__headline, .hero__intro');
       if (reducedMotion) {
-        gsap.set(lines, { scaleX: 1 });
-        gsap.to(bottom, { autoAlpha: 1, duration: .2, ease: EASE.blend });
+        gsap.to([...lines, ...bottom], { autoAlpha: 1, duration: .2, ease: EASE.blend });
         return;
       }
       gsap.timeline({ defaults: { ease: EASE.arrive } })
-        .fromTo(lines, { scaleX: 0 }, { scaleX: 1, duration: 1.2, stagger: .1 }, 0)
+        // (The line fades in, whole, with the copy it belongs to, as the header's does.)
+        .fromTo(lines, { autoAlpha: 0 }, { autoAlpha: 1, duration: .8, ease: EASE.blend }, .35)
         .fromTo(bottom, { autoAlpha: 0, y: 14 }, { autoAlpha: 1, y: 0, duration: .9, stagger: .1, clearProps: 'transform' }, .35);
     }, rootRef);
     return () => context.revert();
@@ -88,7 +89,7 @@ export default function Hero({ reveal, animateText, onReady }) {
 
   return (
     <section className="hero" ref={rootRef} aria-labelledby="hero-title">
-      <h1 id="hero-title" className="hero__title">{PERSON.mark} — {PERSON.role.toLowerCase()}</h1>
+      <h1 id="hero-title" className="hero__title">{PERSON.name} (Saadi), {PERSON.role.toLowerCase()}</h1>
       <canvas ref={canvasRef} className="hero__canvas" aria-hidden="true" />
 
       <div className={`hero__frame${reveal ? ' hero__frame--visible' : ''}`}>

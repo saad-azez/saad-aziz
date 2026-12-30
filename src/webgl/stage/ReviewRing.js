@@ -1,3 +1,4 @@
+import { TEXTURE_CANVAS } from '../../lib/device.js';
 import * as THREE from 'three';
 import { reducedMotion } from '../../brand/motion.js';
 import { WEAR } from '../wear.glsl.js';
@@ -242,7 +243,7 @@ export default class ReviewRing {
     const editorial = getComputedStyle(document.documentElement).getPropertyValue('--font-editorial').trim() || 'Georgia, serif';
     const body = getComputedStyle(document.body).fontFamily || 'sans-serif';
     const w = pane.w, pad = 14, chip = 26, x0 = pad + chip + 10, width = w - x0 - pad - 2, size = 14, lead = 18;
-    const g = canvas.getContext('2d');
+    const g = canvas.getContext('2d', TEXTURE_CANVAS);
     // The words, wrapped to the pane, the name kept whole. Every pane is one size, as tall as the longest review
     // needs (`rows` lines), so the ring is even all the way round; a shorter one is set in the middle of its pane.
     g.setTransform(1, 0, 0, 1, 0, 0);

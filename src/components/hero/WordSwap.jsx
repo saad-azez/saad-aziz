@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { EASE, reducedMotion } from '../../brand/motion.js';
+import { onScreenResize } from '../../lib/viewport.js';
 import './WordSwap.css';
 
 // A word that takes turns with others, on its own. Each word sits in a masked
@@ -47,12 +48,12 @@ export default function WordSwap({ words, lead, label = words[0], play, hold = 2
 
     fit();
     document.fonts?.ready.then(fit);
-    window.addEventListener('resize', fit);
+    const stopResize = onScreenResize(fit);
     if (play && slots.length > 1) wait = gsap.delayedCall(hold + delay, next);
 
     return () => {
       live = false;
-      window.removeEventListener('resize', fit);
+      stopResize();
       wait?.kill();
       swap?.kill();
       gsap.set([stage, ...letters.flat()], { clearProps: 'all' });

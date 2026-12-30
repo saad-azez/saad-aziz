@@ -15,8 +15,10 @@
 .hero__meta { font-size: 11px; color: var(--ink-2); letter-spacing: .04em; font-variant-numeric: tabular-nums; margin: 0; }
 .hero__nav { display: flex; justify-self: end; gap: 30px; font-size: 12px; }
 .hero__nav .ring-btn { --ring-size: 52px; font-size: 13px; font-weight: 500; }
-.hero__rule { position: absolute; left: 0; right: 0; height: 1px; background: var(--rule); transform: scaleX(0); transform-origin: left; }
-.hero__rule--top { bottom: 0; } .hero__rule--bottom { top: 0; }
+.hero__rule { position: absolute; left: 0; right: 0; height: 1px; background: var(--rule); opacity: 0; visibility: hidden; }
+.hero__rule--top { bottom: 0; display: block; width: 100%; overflow: visible; background: none; pointer-events: none; }
+.hero__rule--top path { fill: none; stroke: var(--rule); stroke-width: 1; }
+ .hero__rule--bottom { top: 0; }
 .hero__word { min-height: 220px; }
 .hero__bottom { position: relative; display: grid; grid-template-columns: 1.2fr 1fr; gap: 8vw; align-items: first baseline; padding-top: 28px; }
 .hero__greeting { margin: 0 0 14px; color: var(--ink-2); font-size: 15px; line-height: 1.4; }
@@ -41,11 +43,11 @@
  .hero__word { min-height: 190px; }
  .hero__frame { padding-bottom: 24px; }
 }
-@media (max-width: 700px) and (max-height: 670px) {
- .hero__word { min-height: 165px; }
- .hero__headline h2 { font-size: 22px; }
- .hero__greeting { margin-bottom: 6px; }
- .hero__bottom { gap: 12px; padding-top: 16px; }
+@media (max-width: 700px) {
+ html[data-low~="670"] .hero__word { min-height: 165px; }
+ html[data-low~="670"] .hero__headline h2 { font-size: 22px; }
+ html[data-low~="670"] .hero__greeting { margin-bottom: 6px; }
+ html[data-low~="670"] .hero__bottom { gap: 12px; padding-top: 16px; }
 }
 /* The swapping words change their line's width: only their own block is laid out again. */
 .hero__headline, .hero__intro { contain: layout style; }

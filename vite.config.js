@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -44,8 +45,78 @@ const unflashed = () => ({
   transformIndexHtml: { order: 'post', handler: (html, { path }) => (path.startsWith('/privacy/') ? html.replace('<script type="module"', '<script type="module" blocking="render"') : html) },
 });
 
+/**
+ * The site's words in the page as it is sent, for readers that run no scripts (src/content/pageText.js). Build only.
+ * (Imported as it is used, not at the top: or the dev server would restart at every change to the content.)
+ */
+const readable = () => {
+  let root;
+  return {
+    name: 'readable',
+    apply: 'build',
+    configResolved(config) { root = config.root; },
+    transformIndexHtml: {
+      order: 'pre',
+      async handler(html, { path }) {
+        if (path !== '/index.html') return html;
+        const { pageText } = await import(pathToFileURL(`${root}/src/content/pageText.js`).href), empty = '<div id="root"></div>';
+        if (!html.includes(empty)) throw new Error('index.html has no empty #root to put the page’s words in');
+        return html.replace(empty, () => `<div id="root"><div class="page-text">${pageText()}</div></div>`);
+      },
+    },
+  };
+};
+
+/**
+ * The site's own files are asked for with the page, though they are only run once the loader is on the screen (main.jsx):
+ * waiting for it costs no download time. Build only.
+ */
+const early = () => ({
+  name: 'early',
+  apply: 'build',
+  transformIndexHtml: {
+    order: 'post',
+    handler(html, { path, bundle }) {
+      if (path !== '/index.html') return html;
+      const chunks = Object.values(bundle).filter(f => f.type === 'chunk');
+      const start = chunks.find(c => c.facadeModuleId?.endsWith('/src/app/start.jsx'));
+      if (!start) throw new Error('no chunk for src/app/start.jsx to ask for early');
+      const scripts = [start.fileName, ...start.imports], styles = new Set(chunks.filter(c => scripts.includes(c.fileName)).flatMap(c => [...(c.viteMetadata?.importedCss ?? [])]));
+      const has = file => html.includes(`/${file}"`);
+      return [
+        ...scripts.filter(f => !has(f)).map(f => ({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, fetchpriority: 'low', href: `/${f}` }, injectTo: 'head' })),
+        ...[...styles].filter(f => !has(f)).map(f => ({ tag: 'link', attrs: { rel: 'preload', as: 'style', crossorigin: true, href: `/${f}` }, injectTo: 'head' })),
+      ];
+    },
+  },
+});
+
+/**
+ * The first stylesheet (global.css, the tokens, the loader's) in the page itself, not in a file of its own: Safari runs the
+ * page's script without waiting for one, and the loader, which reads its colours from it, came up black. Build only.
+ */
+const styled = () => ({
+  name: 'styled',
+  apply: 'build',
+  transformIndexHtml: {
+    order: 'post',
+    handler(html, { path, bundle }) {
+      if (path !== '/index.html') return html;
+      let put = 0;
+      const out = html.replace(/<link rel="stylesheet"[^>]*href="\/([^"]+\.css)"[^>]*>/g, (link, file) => {
+        const css = bundle[file]?.source;
+        if (!css) return link;
+        put += 1;
+        return `<style>${String(css).trim().replaceAll('</', '<\\/')}</style>`;
+      });
+      if (!put) throw new Error('no first stylesheet to put in index.html');
+      return out;
+    },
+  },
+});
+
 export default defineConfig({
-  plugins: [react(), functions(), unflashed()],
+  plugins: [react(), functions(), unflashed(), readable(), early(), styled()],
   build: {
     rollupOptions: {
       // (The site, and the privacy page, which is a plain page of its own: /privacy/.)

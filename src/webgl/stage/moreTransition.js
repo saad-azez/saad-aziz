@@ -1,4 +1,5 @@
 import { clamp } from '../../lib/math.js';
+import { LITE } from '../../lib/device.js';
 const smoother = value => { const t = clamp(value); return t ** 3 * (t * (t * 6 - 15) + 10); };
 
 /**
@@ -29,6 +30,8 @@ export const MORE = {
   BACK: { rows: [1.98, 2.16], open: [2.06, 2.24], thread: [2.22, 2.4] },
 };
 export const MORE_SCREENS = 2.42;
+/** From when (screens) the ring is made and can be turned by hand (RingHold), and until when: just before it leaves. */
+export const RING_READY = [MORE.ENGRAVE[1] + .02, MORE_SCREENS - .1];
 
 const along = (m, [from, to]) => clamp((m - from) / (to - from));
 
@@ -85,7 +88,7 @@ export function moreTransition(m, reduced = false) {
  *   weld     the seam cooling, and `strike`, Saad's own mark pressed into the metal as it settles into place;
  *   cut      and, if there is a form to fill in, cut into its pieces, and `out`, they come apart (useCoin puts them back).
  */
-export const JOIN = { LOCK: .72, TUMBLE: [0, .7], DEPTH: [.1, .46], HOLE: [.42, .7], ENGRAVE: [0, .34], HEAT: [.5, .7], WELD: [.72, .92], STRIKE: [.74, .9], CUT: [.8, .9], OUT: [.86, 1.06], turns: 3, lean: .5 };
+export const JOIN = { LOCK: .72, TUMBLE: [0, .7], DEPTH: [.1, .46], HOLE: [.42, .7], ENGRAVE: [0, .34], HEAT: [.5, .7], WELD: [.72, .92], STRIKE: [.74, .9], CUT: [.8, .9], OUT: [.86, LITE ? 1 : 1.06], turns: 3, lean: .5 };
 export function joinTransition(e) {
   const t = part => smoother(along(e, part)), stand = t([.04, .5]);
   return {

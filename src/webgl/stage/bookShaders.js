@@ -446,12 +446,14 @@ uniform float uAngle;
 uniform float uCurl;
 uniform float uShadow;
 uniform vec4 uCoin;
+uniform float uLevel;
 varying vec2 vUv;
 varying vec3 vNormal;
 varying vec3 vWorld;
 varying float vRaised;
 varying vec2 vBoard;
 varying float vBump;
+varying float vOnCoin;
 /** How high the sticker is held off the board by the coin under it, at xz: flat on its face, a short ramp round its rim. */
 float coinBump(vec2 xz) {
   if (uCoin.w <= 0.0) return 0.0;
@@ -501,6 +503,7 @@ void main() {
   float board = uBow * max(0.0, xz.x) * max(0.0, xz.x);
   float under = uBow * max(0.0, uCoin.x) * max(0.0, uCoin.x);
   float onCoin = uCoin.w > 0.0 ? bump / uCoin.w : 0.0;
+  vOnCoin = bump > h ? 1.0 : 0.0;
   float y = uThick + mix(board, under, clamp(onCoin, 0.0, 1.0)) + (uShadow > 0.5 ? uLayer * 0.5 : uLayer + max(h, bump));
   vec3 local = vec3(xz.x, y, xz.y);
   vBoard = xz;
@@ -524,7 +527,20 @@ void main() {
   vWorld = world.xyz;
   vNormal = normalize(mat3(modelMatrix) * n);
   vRaised = max(h, bump * 0.35);
-  gl_Position = projectionMatrix * viewMatrix * world;
+  vec4 seen = viewMatrix * world;
+  gl_Position = projectionMatrix * seen;
+  if (uShadow < 0.5 && uCoin.w > 0.0) {
+    // Stretched over the coin, its mesh cuts the curve of the rim and lies a hair off the face: the coin came up
+    // through it. So there it is tested as if it were nearer the reader, by a part of the coin's height (more the
+    // higher it is in the pile, uLevel): only its depth is moved, never where it is seen. Right up to edge on; not
+    // turned away, where it would show through the book. (Which sticker is over which is the stencil's: Stickers.)
+    vec3 up = normalize(mat3(modelViewMatrix) * vec3(0.0, 1.0, 0.0));
+    float facing = smoothstep(0.0, 0.03, dot(up, normalize(-seen.xyz)));
+    float px = length(modelMatrix[1].xyz);
+    seen.z += uCoin.w * px * 0.4 * (uLevel + 1.0) * facing;
+    vec4 nearer = projectionMatrix * seen;
+    gl_Position.z = nearer.z / nearer.w * gl_Position.w;
+  }
 }
 `;
 
@@ -549,6 +565,7 @@ varying vec3 vWorld;
 varying float vRaised;
 varying vec2 vBoard;
 varying float vBump;
+varying float vOnCoin;
 void main() {
   if (uLens.z > 0.0 && distance(gl_FragCoord.xy, uLens.xy) > uLens.z) discard;
   if (uShadow > 0.5) {
@@ -563,11 +580,18 @@ void main() {
     return;
   }
   vec4 tex = texture2D(uMap, vUv);
-  if (tex.a < 0.5) discard;
+  // Its cut edge, smoothed over the pixel it crosses (alphaToCoverage), not in steps.
+  float cut = clamp((tex.a - 0.5) / max(fwidth(tex.a), 0.001) + 0.5, 0.0, 1.0);
+  if (cut <= 0.0) discard;
+  // The edge is always the white border's; what is clear past it is stored black, and must not darken it.
+  tex.rgb = mix(vec3(0.947, 0.922, 0.863), tex.rgb, smoothstep(0.6, 1.0, tex.a));
   vec3 skin = texture2D(uSkin, vUv).rgb;
   vec3 N = normalize(vNormal);
   vec3 V = normalize(cameraPosition - vWorld);
   bool back = !gl_FrontFacing;
+  // Pressed over the coin, its far side bends away behind the coin: never seen, and its white backing must not
+  // glint through along the rim.
+  if (back && vOnCoin > 0.0) discard;
   if (back) N = -N;
   float key = max(dot(N, uKeyDir), 0.0);
   vec3 H = normalize(uKeyDir + V);
@@ -577,7 +601,7 @@ void main() {
   vec3 lit = mix(uAmbient * (0.95 + 0.2 * N.y) + uKeyColor * key * 1.25, vec3(1.0) * (0.96 + 0.06 * key), 0.5);
   if (back) {
     vec3 backing = vec3(0.93, 0.92, 0.9);
-    gl_FragColor = vec4(backing * lit + uKeyColor * pow(nh, 20.0) * 0.1, 1.0);
+    gl_FragColor = vec4(backing * lit + uKeyColor * pow(nh, 20.0) * 0.1, cut);
     #include <colorspace_fragment>
     return;
   }
@@ -598,7 +622,7 @@ void main() {
   c *= 1.0 + clamp(vBump * 2.2, -0.35, 0.3);
   // A little darker in the curl, where the light falls off under it.
   c *= 1.0 - 0.08 * clamp(vRaised * 40.0, 0.0, 1.0);
-  gl_FragColor = vec4(c, 1.0);
+  gl_FragColor = vec4(c, cut);
   #include <colorspace_fragment>
 }
 `;

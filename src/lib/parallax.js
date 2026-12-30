@@ -7,13 +7,17 @@ import { reducedMotion } from '../brand/motion.js';
  * scene's own choreography is touched.
  *
  * `parallax.x` and `parallax.y` run -1 → 1 (0 in the middle; y down), eased toward the pointer on one spring here, so
- * every canvas moves identically. Mouse and pen only (a finger dragging the page is not aiming anything); leaving the
- * window brings it back to the middle; nothing at all under reduced motion.
+ * every canvas moves identically. Mouse and pen here; on a phone, the finger on the screen
+ * and the way it is tilted (lib/hand); leaving the window brings it back to the middle; nothing at all under reduced motion.
  */
 export const parallax = { x: 0, y: 0 };
 
-/** How far a camera turns at the window's edge (rad): gentle, but there to be seen. */
-export const PARALLAX = { yaw: .1, pitch: .065 };
+/**
+ * How far a camera turns at the window's edge (rad): gentle, but there to be seen. Further on a phone: what it turns
+ * is a third the size there, and the same few degrees could hardly be made out.
+ */
+const byHand = typeof window !== 'undefined' && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+export const PARALLAX = byHand ? { yaw: .19, pitch: .12 } : { yaw: .1, pitch: .065 };
 
 /** The lens the page's 3D is seen through (its height, deg), and how far off it that puts the screen's own plane, for a screen `height` tall. */
 export const FOV = 30;
@@ -21,11 +25,12 @@ export const lensDistance = height => height / 2 / Math.tan(FOV * Math.PI / 360)
 
 const target = { x: 0, y: 0 };
 const listeners = new Set();
-let frame = 0, last = 0;
+const PACE = 4;
+let frame = 0, last = 0, pace = PACE;
 
 function step(now) {
   frame = 0;
-  const dt = Math.min((now - last) / 1000, .05), ease = 1 - Math.exp(-dt * 4);
+  const dt = Math.min((now - last) / 1000, .05), ease = 1 - Math.exp(-dt * pace);
   last = now;
   parallax.x += (target.x - parallax.x) * ease;
   parallax.y += (target.y - parallax.y) * ease;
@@ -35,7 +40,9 @@ function step(now) {
   if (!settled) frame = requestAnimationFrame(step);
 }
 
-function aimAt(x, y) {
+/** Ease the parallax to (x, y), at `rate` a second. */
+export function aimAt(x, y, rate = PACE) {
+  pace = rate;
   target.x = x; target.y = y;
   if (!frame) { last = performance.now(); frame = requestAnimationFrame(step); }
 }

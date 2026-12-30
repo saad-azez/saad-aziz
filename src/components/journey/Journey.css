@@ -14,7 +14,6 @@
  */
 
 .journey {
-  --title-reveal: 0;
   --names-reveal: 0;
   --details-reveal: 0;
   position: relative;
@@ -29,6 +28,10 @@
   height: 100vh;
   overflow: hidden;
 }
+/* On a touch screen it stays pinned, empty, over the about for a screen more (Journey.jsx LEAVING): only what is in it
+   takes the finger. */
+.journey, .journey__pin { pointer-events: none; }
+.journey__pin > * { pointer-events: auto; }
 
 /* The hero fills the pinned screen instead of the page. */
 .journey__pin > .hero {
@@ -46,18 +49,20 @@
    The header (logo, clock, Let's talk) is the site's, fixed over every
    chapter (components/header); the hero keeps only its room. */
 .journey__pin > .work {
-  /* Opaque so the window covers the hero: the page's one lit wall (global.css --lit-wall). The pin is the
-     screen, so it lines up exactly with the wall behind the page. */
+  /* Opaque while its window opens over the hero: the page's one lit wall (global.css --lit-wall). The pin is the
+     screen then, so it lines up exactly with the wall behind the page. (Never background-attachment: fixed, which
+     Safari on a phone does not do: the light was centred on the whole journey, far down it, and the work stood black.) */
   background: var(--lit-wall);
-  background-attachment: fixed;
   background-color: var(--ground);
-  /* Fixed to the screen like the wall behind the page, so when the pin lets go and the panel scrolls away its
-     light stays put and never shows as a second wall. */
   /* The window round the coin is set on the element by Journey.jsx (clip-path), not through a custom property:
      a custom property here would restyle the whole work with every frame of the scroll. */
 }
-.journey[data-phase="work"] > .journey__pin > .work { clip-path: none !important; }
-.journey[data-phase="work"] > .journey__pin > .hero { visibility: hidden; pointer-events: none; }
+/* Once it is the whole screen the hero is gone, and it stands in the page's own wall like every section after it: its
+   light stays put as the panel scrolls away, with no second wall and no edge between them. */
+.journey[data-phase="work"] > .journey__pin > .work { clip-path: none !important; background: none; }
+/* (By opacity as well: its copy is set visible in its own right as it comes in, which outdoes a hidden parent, and nothing
+   opaque lies over it now.) */
+.journey[data-phase="work"] > .journey__pin > .hero { visibility: hidden; opacity: 0; pointer-events: none; }
 .journey[data-phase="hero"] > .journey__pin > .work { pointer-events: none; }
 
 /* The window's rim: one hairline, the width of the page's rules. Its size, place and opacity are set by Journey.jsx. */

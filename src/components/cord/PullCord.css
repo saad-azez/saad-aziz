@@ -30,13 +30,19 @@
    Held back until the loader hands over, like the rails. */
 .cord--visible { visibility: visible; }
 
-/* .cord__wire — the drawing. User units are px. */
+/* .cord__light, .cord__wire — the drawings: the light, and the lamp on its cord
+   over it. User units are px. Each a layer of its own that the script only moves
+   and fades, so neither is drawn again as it does. */
+.cord__light,
 .cord__wire {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
   width: 100%;
-  height: 100%;
+  height: 1px;
   overflow: visible;
+  pointer-events: none;
+  will-change: transform;
 }
 
 /* The cord. In the muted ink, not the rule's colour — a thing hanging in the
@@ -86,9 +92,8 @@
 
 /* --- the light -------------------------------------------------------------------
    A soft pool under the bulb and a bloom around it. The script sets the whole
-   group's brightness and turns it with the lamp; the mask keeps it inside the
-   margin. These rules carry only colour. */
-.cord__light { pointer-events: none; }
+   drawing's brightness and moves it with the lamp. These rules carry only colour. */
+.cord__light { opacity: 0; will-change: transform, opacity; }
 .cord__pool { fill: url(#cord-pool); }
 .cord__bloom { fill: url(#cord-bloom); }
 

@@ -3,33 +3,42 @@
  * WebGL scenes and the book's pictures, and a mobile browser that runs out of
  * memory throws the tab away and loads it again from the top (the loader, the
  * hero). So there everything is drawn a little less finely: the canvases at a
- * lower pixel ratio (`PIXEL_RATIO`), and the book's covers and pictures
- * smaller (Book.js, journal/coverArt.js). Nothing anyone would see at that
- * size.
+ * lower pixel ratio than its screen's (`PIXEL_RATIO`), and the book's covers and
+ * pictures smaller, its meshes coarser (Book.js, journal/coverArt.js,
+ * journal/Stickers.js). Nothing anyone would see at that size.
  */
 export const LITE = typeof window !== 'undefined'
   && (window.matchMedia('(pointer: coarse)').matches || Math.min(window.screen.width, window.screen.height) < 700);
 
-/** The most device pixels a canvas is drawn at per CSS pixel. */
-export const PIXEL_RATIO = LITE ? 1.5 : 1.75;
+/**
+ * The most device pixels a canvas is drawn at per CSS pixel. A phone's screen has three, held close to the eye: at 1.5
+ * the 3D was soft beside the page's own type. At 2 its edges are as clean as the letters'.
+ */
+export const PIXEL_RATIO = LITE ? 2 : 1.75;
 
 /**
- * How much of that the canvases are drawn at now: 1, unless this device has shown it cannot keep up
- * (webgl/frameBudget.js), and then less, down to `LOWEST`. Never raised again in the same visit.
+ * How much of that the canvases can be drawn at, finest first, for a device that cannot keep up (webgl/frameBudget.js).
+ * On a phone one step, and never below 1.3 pixels: any less is a blur, on a screen that sharp.
  */
+export const FINENESS = LITE ? [1, .65] : [1, .8, .64, .5];
 let scale = 1;
-const LOWEST = .5;
 
 /** How finely the canvases are drawn on this screen. */
 export const pixelRatio = () => Math.min(window.devicePixelRatio || 1, PIXEL_RATIO) * scale;
 
-/** Draw the canvases a step less finely; the renderers hear 'quality' and resize. False once at the lowest. */
-export function drawLessFinely() {
-  if (scale <= LOWEST) return false;
-  scale = Math.max(LOWEST, scale * .8);
+/** Draw the canvases at `next` of their finest (one of FINENESS); the renderers hear 'quality' and resize. */
+export function setFineness(next) {
+  if (next === scale) return;
+  scale = next;
   window.dispatchEvent(new Event('quality'));
-  return true;
 }
+
+/**
+ * The options for a 2D canvas whose picture goes to the GPU as a texture. On a phone it is drawn by the CPU: drawn by the
+ * GPU, Safari has to fetch it back to hand it over, and waits for everything else being drawn to finish first (1024 px
+ * square on an iPhone 12: 21ms, against 4).
+ */
+export const TEXTURE_CANVAS = LITE ? { willReadFrequently: true } : undefined;
 
 let software;
 /**

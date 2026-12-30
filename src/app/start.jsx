@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import { startSmoothScroll } from '../lib/smoothScroll.js';
 import { keepPlace } from '../lib/resume.js';
+import { followHand } from '../lib/hand.js';
 import gsap from 'gsap';
 import { perf } from '../lib/perf.js';
 import { watchFrameBudget } from '../webgl/frameBudget.js';
@@ -13,6 +14,7 @@ export function start(loader) {
   // Smooth scrolling, started before anything that reads the scroll joins the ticker.
   startSmoothScroll();
   keepPlace();
+  followHand();
   // Once the opening has settled (gpuWork.js waits as long), the canvases' resolution follows the frame rate.
   window.addEventListener('loader:done', () => setTimeout(watchFrameBudget, 4000), { once: true });
   createRoot(document.getElementById('root')).render(<App loader={loader} />);

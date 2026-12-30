@@ -206,11 +206,11 @@ export default class FooterHat {
     /** What it has the page to: the contact scrolls to it. */
     this.canvas = this.slot = canvas;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(pixelRatio(), 2));
+    this.renderer.setPixelRatio(pixelRatio());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.autoClear = false;
-    // A context the browser took away and gave back: measure the edge again (its mask is a render target) and draw.
-    this.stopRecovery = recoverContext(this.renderer, () => { this.measured = null; this.resize(); });
+    // A context the browser took away and gave back: draw again.
+    this.stopRecovery = recoverContext(this.renderer, () => this.resize());
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(26, 1, .1, 50);
     this.camera.position.set(0, 0, 6);
@@ -224,7 +224,6 @@ export default class FooterHat {
         uInk: colour(HAT.ink), uLight: { value: new THREE.Vector3(-.5, .9, .45) }, uTip: { value: 0 }, uToHat: { value: new THREE.Matrix3() }, ...shared,
       },
     });
-    this.maskMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
     this.edge = null;
     this.band = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
       vertexShader: BAND_VERTEX, fragmentShader: BAND_FRAGMENT, depthTest: false, depthWrite: false,
@@ -233,6 +232,10 @@ export default class FooterHat {
     this.band.frustumCulled = false;
     this.bandScene = new THREE.Scene();
     this.bandScene.add(this.band);
+
+    // (As finely as the other canvases, as that changes: webgl/frameBudget.)
+    this.refine = () => { this.renderer.setPixelRatio(pixelRatio()); this.resize(); };
+    window.addEventListener('quality', this.refine);
 
     // Drawn once a frame is due and the footer is on screen; and on each step of the page's parallax, which turns
     // the camera a little round the hat toward the pointer, and which the straw drifts with (pose).
@@ -294,10 +297,10 @@ export default class FooterHat {
     // The band's edge is measured against the hat at rest, so it does not shift as the hat leans.
     this.hat.rotation.copy(this.rest);
     this.hat.position.y = 0;
-    // (Measured once the hat is had: until then nothing is drawn.)
-    if (!this.mesh.parent) return;
-    const measured = `${w}|${h}|${this.camera.zoom}|${this.renderer.getPixelRatio()}`;
+    const measured = `${w}|${h}|${this.camera.zoom}`;
     if (measured !== this.measured) { this.measureEdge(w, h); this.measured = measured; }
+    // (Until the hat is had, nothing is drawn.)
+    if (!this.mesh.parent) return;
     this.pose();
     this.draw();
   }
@@ -307,27 +310,27 @@ export default class FooterHat {
    * rolling line across the top, coming down in soft shoulders to the hat's brim in the middle.
    */
   measureEdge(w, h) {
-    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
-    const width = Math.max(1, Math.round(size.x / 2)), height = Math.max(1, Math.round(size.y / 2));
-    const target = new THREE.WebGLRenderTarget(width, height);
-    this.mesh.material = this.maskMaterial;
-    this.renderer.setRenderTarget(target);
-    this.renderer.setClearColor(0x000000, 1);
-    this.renderer.clear();
-    this.renderer.render(this.scene, this.camera);
-    const pixels = new Uint8Array(width * height * 4);
-    this.renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
-    this.renderer.setRenderTarget(null);
-    this.mesh.material = this.material;
-    target.dispose();
-
-    // Where the hat's brim sits in each column: the lowest point of its silhouette (rows stored foot first).
-    const hat = new Float32Array(width).fill(2);
-    for (let x = 0; x < width; x++) {
-      for (let y = 0; y < height; y++) {
-        if (pixels[(y * width + x) * 4] > 127) { hat[x] = y / height; break; }
-      }
+    // Where the hat's brim sits in each column (one to a CSS pixel): the lowest point of its silhouette, found from its
+    // own edges. (It was drawn, and read back from the GPU: a page scrolling to the form stood still for it.)
+    const width = Math.max(1, Math.round(w)), hat = new Float32Array(width).fill(2);
+    aim(this.camera, this._origin ??= new THREE.Vector3(), 6, 0);
+    this.hat.updateMatrixWorld(true);
+    const { position } = this.mesh.geometry.attributes, index = this.mesh.geometry.index, p = new THREE.Vector3();
+    // (By hand: the hat may not be in the scene yet.)
+    const matrix = new THREE.Matrix4().multiplyMatrices(this.hat.matrixWorld, new THREE.Matrix4().compose(this.mesh.position, this.mesh.quaternion, this.mesh.scale));
+    const xs = new Float32Array(position.count), ys = new Float32Array(position.count);
+    for (let i = 0; i < position.count; i++) {
+      p.fromBufferAttribute(position, i).applyMatrix4(matrix).project(this.camera);
+      xs[i] = (p.x + 1) / 2 * width - .5;
+      ys[i] = (p.y + 1) / 2;
     }
+    const side = (a, b) => {
+      if (xs[a] > xs[b]) [a, b] = [b, a];
+      const from = Math.max(0, Math.ceil(xs[a])), to = Math.min(width - 1, Math.floor(xs[b])), slope = (ys[b] - ys[a]) / (xs[b] - xs[a] || 1);
+      for (let x = from; x <= to; x++) hat[x] = Math.min(hat[x], ys[a] + (x - xs[a]) * slope);
+    };
+    const count = index ? index.count : position.count, at = i => (index ? index.getX(i) : i);
+    for (let i = 0; i < count; i += 3) { const a = at(i), b = at(i + 1), c = at(i + 2); side(a, b); side(b, c); side(c, a); }
 
     // The band's edge: round tops bulging up into it from below, as the clouds do into the sky, in
     // three rows of different sizes laid over each other (the band ends at the highest top in each
@@ -451,10 +454,10 @@ export default class FooterHat {
     dropHat(this);
     cancelAnimationFrame(this.frame);
     this.stopRecovery();
+    window.removeEventListener('quality', this.refine);
     this.stopParallax();
     this.field.removeEventListener('pointermove', this.move);
     this.material.dispose();
-    this.maskMaterial.dispose();
     this.band.geometry.dispose();
     this.band.material.dispose();
     this.edge?.dispose();

@@ -89,7 +89,7 @@ export default class RopeScrollbar {
         uRail: { value: rail ? 1 : 0 }, uSpan: { value: 200 },
         uScale: { value: 1 }, uDissolve: { value: rail ? 1 : 0 },
         uPx: { value: 1 }, uStagger: { value: 0 }, uBurn: this.burn,
-        uLoad: { value: 0 }, uLoadS: { value: .5 }, uDroop: { value: 0 },
+        uLoad: { value: 0 }, uLoadS: { value: .5 }, uDroop: { value: 0 }, uLoose: { value: 0 },
         uDip: shared.uDip, uDipS: shared.uDipS, uDipW: shared.uDipW,
         uBreeze: shared.uBreeze, uSway: shared.uSway, uTails: shared.uTails,
         uReveal: shared.uReveal, uR: shared.uR,
@@ -227,7 +227,7 @@ export default class RopeScrollbar {
     const line = this.stage.ropeLine();
     if (!this.onRope || !line) return false;
     const walk = this.stage.walk, pin = this.stage.pinOffset(scroll);
-    const values = [line.x0, -(line.y + pin), Math.max(40, line.x1 - line.x0), walk.dip, walk.c, walk.droop];
+    const values = [line.x0, -(line.y + pin), Math.max(40, line.x1 - line.x0), walk.dip, walk.c, walk.droop, walk.loose];
     const key = values.join('|');
     if (key === this.lineKey) return false;
     this.lineKey = key;
@@ -239,6 +239,7 @@ export default class RopeScrollbar {
     u.uLoad.value = walk.dip;
     u.uLoadS.value = walk.c;
     u.uDroop.value = walk.droop;
+    u.uLoose.value = walk.loose;
     return true;
   }
 
@@ -268,12 +269,12 @@ export default class RopeScrollbar {
       // A click on the rope glides there; dragging the band follows the hand exactly.
       dragging = false;
       if (!onBand) scrollToThumb(u - grab);
-      dragging = true;
+      dragging = this.dragging = true;
       el.setPointerCapture(event.pointerId);
       el.classList.add('is-dragging');
       const move = e => scrollToThumb(toU(e.clientY) - grab);
       const up = () => {
-        dragging = false;
+        dragging = this.dragging = false;
         el.classList.remove('is-dragging');
         if (el.hasPointerCapture(event.pointerId)) el.releasePointerCapture(event.pointerId);
         el.removeEventListener('pointermove', move);

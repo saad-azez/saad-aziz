@@ -70,10 +70,28 @@ export function warmGently(renderer, scene, camera, root = scene) {
   });
 }
 
+/** The version of each texture last sent to the GPU by uploadGently (its owner's `needsUpdate` raises it). */
+const sent = new WeakMap();
+
+/**
+ * Send the pictures under `root`, and `more` textures, to the GPU ahead of their first draw, one per idle moment: those
+ * drawn since they were last sent. (Left to that first draw they all go in the one frame: the book's thirty-six held
+ * a phone for a quarter of a second as it came into view.)
+ */
+export function uploadGently(renderer, root, more = []) {
+  const found = new Set(more);
+  root?.traverse(({ material }) => [material].flat().forEach(one => one && texturesOf(one).forEach(texture => found.add(texture))));
+  found.forEach(texture => {
+    if (!texture?.image || !texture.version || sent.get(texture) === texture.version) return;
+    sent.set(texture, texture.version);
+    afterLoader(() => { if (!renderer.getContext().isContextLost?.()) renderer.initTexture(texture); }, 'picture upload', true);
+  });
+}
+
 /* ----- after the loader ----------------------------------------------------- */
 
 const waiting = [];
-let settled = false, pumping = false;
+let opened = false, settled = false, pumping = false;
 
 /**
  * The page's opening has settled: the hero's entrance is over (DotStage.heroAtRest). Until then the jobs below wait,
@@ -85,15 +103,20 @@ export function siteSettled() {
   pump();
 }
 
+/** Whether there is a job that may be done now: any, once the opening has settled; before that, those wanted `early`. */
+const ready = () => (settled ? waiting.length > 0 : opened && waiting.some(other => other.early));
+
 function pump() {
-  if (pumping || !settled || !waiting.length) return;
+  if (pumping || !ready()) return;
   pumping = true;
   const idle = window.requestIdleCallback ?? (fn => setTimeout(() => fn({ timeRemaining: () => 8 }), 50));
   const next = () => idle(deadline => {
     // One job per idle moment: a long one gets a moment to itself, and the frames between are left alone.
-    const { job, label } = waiting.shift();
+    // (The early ones first, once all may run too: behind the hundred others, the marks of the work's tools were still
+    // to come ten seconds in, and the coin was there before them, blank.)
+    const [{ job, label }] = waiting.splice(Math.max(0, waiting.findIndex(other => other.early)), 1);
     try { perf.time(`after the loader: ${label}`, job); } catch (error) { console.error(error); }
-    if (waiting.length) next();
+    if (ready()) next();
     else pumping = false;
   }, { timeout: 1500 });
   next();
@@ -101,12 +124,15 @@ function pump() {
 
 /**
  * Work the first screen does not need (the book's covers and stickers, the coin's marks, compiling the book): run
- * once the loader has gone and the opening has settled, one job per idle moment, in the order asked.
+ * once the loader has gone and the opening has settled, one job per idle moment, in the order asked; those wanted `soon`
+ * (the book's: it is the next thing down the page) before the rest. Those wanted `early` (a mark on the coin, which the
+ * opening shows, and a moment's work) from as soon as the loader has gone, and before all the rest.
  */
-export function afterLoader(job, label = 'job') {
-  waiting.push({ job, label });
+export function afterLoader(job, label = 'job', soon = false, early = false) {
+  if (soon) waiting.splice(waiting.findLastIndex(other => other.soon) + 1, 0, { job, label, soon, early });
+  else waiting.push({ job, label, soon, early });
   pump();
 }
 
 // Settled at the latest this long after the loader is done, if the hero never says so (no WebGL, say).
-window.addEventListener('loader:done', () => setTimeout(siteSettled, 4000), { once: true });
+window.addEventListener('loader:done', () => { opened = true; pump(); setTimeout(siteSettled, 4000); }, { once: true });

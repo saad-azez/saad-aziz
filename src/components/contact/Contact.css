@@ -27,9 +27,11 @@
   pointer-events: none;
   /* Stands in the page's one lit wall (global.css body::before). */
 }
-.contact > .foot, .contact__pin[data-live] { pointer-events: auto; }
+.contact > .foot, .contact__pin[data-live], .contact[data-loose] .contact__pin { pointer-events: auto; }
 /* (A screen for the ring to shut in, and a little longer: HELD, Contact.jsx.) */
-.contact__hold::after { content: ""; display: block; height: 135vh; }
+.contact__hold::after { content: ""; display: block; height: var(--held, 135vh); }
+/* (Let go: one question taller than the last, below the reader's eye, is not to move the page under them.) */
+.contact[data-loose] { overflow-anchor: none; }
 .contact__pin {
   --in: 0;
   position: sticky;
@@ -45,7 +47,13 @@
 }
 .contact__desk { display: grid; min-width: 0; width: 100%; max-width: 660px; opacity: var(--in); translate: 0 calc((1 - var(--in)) * 28px); }
 .contact__side { display: grid; justify-items: center; gap: calc(var(--coin) * .28); justify-self: center; }
-.contact__coin { width: var(--coin); aspect-ratio: 1; border-radius: 50%; }
+.contact__coin { position: relative; width: var(--coin); aspect-ratio: 1; border-radius: 50%; }
+/* (On a touch screen, not held: the same scroll, all of it before the form, which comes up the page. LOOSE, Contact.jsx.) */
+.contact[data-loose] .contact__hold::before { content: ""; display: block; height: var(--held); }
+.contact[data-loose] .contact__hold::after { display: none; }
+.contact[data-loose] .contact__pin { --in: 1; position: relative; }
+/* The coin at rest, on a touch screen: the stage's own drawing of it (DotStage takeStill). */
+.contact__still { position: absolute; max-width: none; visibility: hidden; pointer-events: none; }
 .contact__saying { margin: 0; color: var(--ink); opacity: var(--in); font: 400 clamp(20px, 1.7vw, 28px)/1.2 var(--font-editorial); letter-spacing: -.02em; text-align: center; animation: saying-in .8s var(--arrive) .25s backwards; }
 @keyframes saying-in { from { opacity: 0; translate: 0 8px; } }
 .contact__trap { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
@@ -174,7 +182,8 @@
   .calendar { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
   .book { padding: 15px 14px; gap: 13px; }
   .contact__title { font-size: clamp(26px, 7.6vw, 36px); }
-  .contact__form { min-height: 0; padding: 18px 16px 16px; border-radius: 18px; }
+  /* (As tall for every question, near enough: Next stays under the thumb.) */
+  .contact__form { min-height: 412px; padding: 18px 16px 16px; border-radius: 18px; }
   .choices { gap: 8px; }
   .choice { gap: 9px; min-height: 52px; padding: 8px 11px; font-size: 15px; }
   }

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { reducedMotion } from '../../brand/motion.js';
+import { onScreenResize } from '../../lib/viewport.js';
 import { currentScheme, onSchemeChange } from '../../brand/scheme.js';
 import { throwSwitch } from './lightSweep.js';
 import { TICK_LEN, tickPath } from '../hero/Rails.jsx';
@@ -22,7 +23,7 @@ import { clamp } from '../../lib/math.js';
  * down and the cord stretches; let go and it springs back up and settles.
  *
  * The light acts on the rail without anything touching it. A soft pool falls
- * from the bulb, masked to the margin so none of it reaches the page, and every
+ * from the bulb, and every
  * graduation in it shortens — the brighter the light on it, the smaller it
  * gets — with a slow swell running down through them. Pull the lamp down and
  * the shortening travels down the ruling with it. The rail line itself is
@@ -56,6 +57,7 @@ const MOUTH_RY = 2.6;         // the mouth, seen a little from below
 const BULB_Y = 21.2;
 const BULB_R = 4.3;
 const HEAD_MID = 12;          // where the hand grabs it
+const CORD_ABOVE = 400;       // the cord drawn above the lamp: more than it is ever let down
 
 const SHADE = [
   `M${-CAP_HALF} ${CAP_Y}`,
@@ -91,9 +93,8 @@ const BARE_STRIP = 16;
 
 /* --- the light -----------------------------------------------------------------
    A soft pool falling from the bulb, in the lamp's own units: its middle and its
-   two radii. It is drawn wider than the margin on purpose — the mask trims it to
-   the strip — so it fills its channel instead of sitting inside it. `NEAR` is
-   how close a pointer comes before the lamp answers it. */
+   two radii, wider than the margin on purpose, so it fills its channel instead of
+   sitting inside it. `NEAR` is how close a pointer comes before the lamp answers it. */
 const POOL_Y = 44;
 const POOL_RX = 34;
 const POOL_RY = 40;
@@ -117,13 +118,12 @@ const rubber = pull => MAX_STRETCH * pull / (pull + REACH);
 
 export default function PullCord({ visible }) {
   const rootRef = useRef(null);
+  const wireRef = useRef(null);
   const cordRef = useRef(null);
   const headRef = useRef(null);
   const lightRef = useRef(null);
   const poolRef = useRef(null);
   const coneRef = useRef(null);
-  const maskRef = useRef(null);
-  const edgeRef = useRef(null);
   const hitRef = useRef(null);
   const [scheme, setScheme] = useState(currentScheme);
   useEffect(() => onSchemeChange(setScheme), []);
@@ -136,13 +136,13 @@ export default function PullCord({ visible }) {
   const geom = useRef({ x: 0, rest: 0, scale: 1, ticks: [], left: 0, top: 0, offsetX: 0, offsetY: 0 });
   const ruled = useRef(new Set());
   const nightRef = useRef(false);
-  const lastPaint = useRef({ place: '', glow: '', ruledAt: '', ruledOn: 0 });
+  const lastPaint = useRef({ place: '', hung: '', glow: '', ruledAt: '', ruledOn: 0 });
   nightRef.current = scheme === 'night';
 
   /**
    * Where the lamp hangs and how big it is. It is centred in the clear strip
    * between the rail's graduations and the edge of the screen, and sized so a
-   * `CLEARANCE` gap is left on both sides. The light is masked to the margin.
+   * `CLEARANCE` gap is left on both sides.
    */
   const measure = () => {
     const root = rootRef.current;
@@ -155,13 +155,6 @@ export default function PullCord({ visible }) {
     const strip = Math.max(12, box.width - contentRight);
     const k = clamp((strip - 8) / (RIM_HALF * 2), 0.42, 1.2);
     const x = contentRight + strip / 2;
-
-    if (maskRef.current) {
-      maskRef.current.setAttribute('x', '0');
-      maskRef.current.setAttribute('width', box.width.toFixed(2));
-      edgeRef.current.setAttribute('x1', '0');
-      edgeRef.current.setAttribute('x2', '0.01');
-    }
 
     geom.current = {
       x,
@@ -227,21 +220,30 @@ export default function PullCord({ visible }) {
 
     // Only what has changed goes to the page. At rest the cord and the lamp do not move, and the slow breath of the
     // light changes its opacity a few times a second; writing them all every frame was a layout on every frame.
-    const place = `${x.toFixed(2)}|${y.toFixed(2)}|${k.toFixed(3)}`;
-    if (place !== drawn.place) {
-      drawn.place = place;
-      cordRef.current.setAttribute('d', `M${x.toFixed(2)} 0V${y.toFixed(2)}`);
-      const frame = `translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${k.toFixed(3)})`;
+    // The lamp and its light are drawn once, for where they hang, and from then on only moved up and down and faded, as
+    // layers of their own: a phone drew the light (its cone is blurred) again for every change, at a third of its speed.
+    const hung = `${x.toFixed(2)}|${k.toFixed(3)}`;
+    if (hung !== drawn.hung) {
+      drawn.hung = hung;
+      cordRef.current.setAttribute('d', `M${x.toFixed(2)} ${-CORD_ABOVE}V0`);
+      const frame = `translate(${x.toFixed(2)} 0) scale(${k.toFixed(3)})`;
       headRef.current.setAttribute('transform', frame);
       poolRef.current.setAttribute('transform', frame);
-      coneRef.current.setAttribute('transform', `translate(${x.toFixed(2)} ${(y + RIM_Y * k).toFixed(2)})`);
+      coneRef.current.setAttribute('transform', `translate(${x.toFixed(2)} ${(RIM_Y * k).toFixed(2)})`);
+    }
+    const place = `${hung}|${y.toFixed(2)}`;
+    if (place !== drawn.place) {
+      drawn.place = place;
+      // (On a whole pixel of the screen once it hangs still, so its edges are sharp.)
+      const dpr = window.devicePixelRatio || 1, down = Math.abs(s.give) < 1 ? Math.round(y * dpr) / dpr : y;
+      wireRef.current.style.transform = lightRef.current.style.transform = `translate3d(0, ${down.toFixed(3)}px, 0)`;
       hitRef.current.style.transform = `translate(${x.toFixed(1)}px, ${(y + HEAD_MID * k).toFixed(1)}px)`;
     }
     const light = clamp(s.glow, 0, 1);
     const glow = light.toFixed(2);
     if (glow !== drawn.glow) {
       drawn.glow = glow;
-      lightRef.current.setAttribute('opacity', glow);
+      lightRef.current.style.opacity = glow;
     }
     // The graduations answer the light; moving with the lamp at once, otherwise about ten times a second.
     const now = performance.now();
@@ -311,12 +313,12 @@ export default function PullCord({ visible }) {
 
     const observer = new ResizeObserver(measure);
     observer.observe(root);
-    window.addEventListener('resize', measure);
+    const stopResize = onScreenResize(measure);
     const onPointer = event => { pointer.current = { x: event.clientX, y: event.clientY }; };
     window.addEventListener('pointermove', onPointer, { passive: true });
     const stop = () => {
       observer.disconnect();
-      window.removeEventListener('resize', measure);
+      stopResize();
       window.removeEventListener('pointermove', onPointer);
       restore();
     };
@@ -376,7 +378,8 @@ export default function PullCord({ visible }) {
     // `data-keeps-clock-open`: pressing the lamp while the clock is open must
     // switch the lights without the clock taking it as a click outside.
     <div className={`cord${visible ? ' cord--visible' : ''}${night ? ' cord--night' : ''}`} ref={rootRef} data-keeps-clock-open="">
-      <svg className="cord__wire" aria-hidden="true" focusable="false">
+      {/* The light, a drawing of its own under the lamp's (paint). */}
+      <svg className="cord__light" ref={lightRef} aria-hidden="true" focusable="false">
         <defs>
           {/* The pool of light: brightest just under the bulb, falling away
               downwards and to the sides. The gradient's circle is exactly the
@@ -391,17 +394,6 @@ export default function PullCord({ visible }) {
             <stop className="cord__stop cord__stop--bloom" offset="0" />
             <stop className="cord__stop cord__stop--out" offset="1" />
           </radialGradient>
-          <radialGradient id="cord-bulb" cx="0.42" cy="0.4" r="0.62">
-            <stop className="cord__stop cord__stop--filament" offset="0" />
-            <stop className="cord__stop cord__stop--filament" offset="0.5" />
-            <stop className="cord__stop cord__stop--glass" offset="1" />
-          </radialGradient>
-          {/* The light's channel: the margin, and nothing but. Black hides,
-              white shows, and the few pixels at the ruled line are a fade. */}
-          <linearGradient id="cord-edge" gradientUnits="userSpaceOnUse" ref={edgeRef} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0" stopColor="#000" />
-            <stop offset="1" stopColor="#fff" />
-          </linearGradient>
           {/* The cone: light falling from the shade's mouth, brightest at the top, gone by the foot. */}
           <linearGradient id="cord-cone" x1="0" y1="0" x2="0" y2="1">
             <stop className="cord__stop cord__stop--cone" offset="0" />
@@ -409,19 +401,23 @@ export default function PullCord({ visible }) {
             <stop className="cord__stop cord__stop--out" offset="1" />
           </linearGradient>
           <filter id="cord-soft" x="-30%" y="-10%" width="160%" height="130%"><feGaussianBlur stdDeviation="6" /></filter>
-          <mask id="cord-margin" maskUnits="userSpaceOnUse">
-            <rect ref={maskRef} x="0" y="-120" width="0" height="1400" fill="url(#cord-edge)" />
-          </mask>
         </defs>
-        <g className="cord__light" ref={lightRef} mask="url(#cord-margin)">
-          <g ref={coneRef}>
-            <polygon className="cord__cone" points={CONE} filter="url(#cord-soft)" />
-          </g>
-          <g ref={poolRef}>
-            <ellipse className="cord__pool" cx="0" cy={POOL_Y} rx={POOL_RX} ry={POOL_RY} />
-            <circle className="cord__bloom" cx="0" cy={BULB_Y} r="12" />
-          </g>
+        <g ref={coneRef}>
+          <polygon className="cord__cone" points={CONE} filter="url(#cord-soft)" />
         </g>
+        <g ref={poolRef}>
+          <ellipse className="cord__pool" cx="0" cy={POOL_Y} rx={POOL_RX} ry={POOL_RY} />
+          <circle className="cord__bloom" cx="0" cy={BULB_Y} r="12" />
+        </g>
+      </svg>
+      <svg className="cord__wire" ref={wireRef} aria-hidden="true" focusable="false">
+        <defs>
+          <radialGradient id="cord-bulb" cx="0.42" cy="0.4" r="0.62">
+            <stop className="cord__stop cord__stop--filament" offset="0" />
+            <stop className="cord__stop cord__stop--filament" offset="0.5" />
+            <stop className="cord__stop cord__stop--glass" offset="1" />
+          </radialGradient>
+        </defs>
         <path className="cord__line" ref={cordRef} d="" />
         <g ref={headRef}>
           <rect className="cord__neck" x={-NECK_HALF} y="-0.5" width={NECK_HALF * 2} height={NECK_H} rx="1.5" />

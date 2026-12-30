@@ -27,8 +27,8 @@ PIECES.forEach(i => { REST[`out${i}`] = 0; REST[`glow${i}`] = 0; });
 /** Come apart, for a form to be filled in. */
 const APART = { ...REST, open: 1, ...Object.fromEntries(PIECES.map(i => [`out${i}`, 1])) };
 
-/** `homeY()`: the page's scroll (px) with the form in its place. */
-export function useCoin({ proxyRef, hatRef, homeY }) {
+/** `homeY()`: the page's scroll (px) with the form in its place. `stillRef`: on a touch screen, a canvas for the coin at rest (DotStage takeStill). */
+export function useCoin({ proxyRef, stillRef, hatRef, homeY }) {
   const own = useMemo(() => ({
     pose: { ...APART }, had: 0, tossing: null,
     /** In the hat: how far down the page from its place it was left there (`by`, px). */
@@ -66,7 +66,7 @@ export function useCoin({ proxyRef, hatRef, homeY }) {
         hat.wake();
       }
     };
-    stage.setContact({ proxy: proxyRef.current, pose, step });
+    stage.setContact({ proxy: proxyRef.current, still: stillRef.current, pose, step });
     return () => { stage.setContact(null); own.tossing?.kill(); own.weld?.kill(); gsap.killTweensOf(pose); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 

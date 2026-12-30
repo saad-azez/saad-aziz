@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { JOURNAL } from '../../../content/journal.js';
 import { COVER_STICKER } from '../bookCovers.js';
-import { LITE } from '../../../lib/device.js';
+import { LITE, TEXTURE_CANVAS } from '../../../lib/device.js';
 import { afterLoader } from '../../gpuWork.js';
 
 /**
@@ -135,7 +135,7 @@ function soften(context) {
   const { canvas } = context, w = canvas.width, h = canvas.height;
   const half = document.createElement('canvas');
   half.width = Math.ceil(w / 2); half.height = Math.ceil(h / 2);
-  const small = half.getContext('2d');
+  const small = half.getContext('2d', TEXTURE_CANVAS);
   small.imageSmoothingQuality = 'high';
   small.drawImage(canvas, 0, 0, half.width, half.height);
   context.save();
@@ -210,7 +210,7 @@ export function makeJournalCovers(onReady) {
   const sides = { front: { art: make(true), finish: make(false) }, back: { art: make(true), finish: make(false) } };
   const drawSide = (name, paint) => {
     const { art, finish } = sides[name];
-    const c = art.canvas.getContext('2d'), f = finish.canvas.getContext('2d');
+    const c = art.canvas.getContext('2d', TEXTURE_CANVAS), f = finish.canvas.getContext('2d', TEXTURE_CANVAS);
     // Drawn in ART's units whatever the canvas's size.
     c.setTransform(SCALE, 0, 0, SCALE, 0, 0);
     f.setTransform(SCALE, 0, 0, SCALE, 0, 0);
@@ -224,8 +224,8 @@ export function makeJournalCovers(onReady) {
   // Drawn once the fonts are in and the opening has settled (gpuWork.afterLoader): the book is not on the first
   // screen. A cover at a time, each its own job, so no one moment is long.
   Promise.all([document.fonts?.ready, loadSaadi()]).then(() => {
-    afterLoader(() => drawSide('front', drawFront), 'book cover, front');
-    afterLoader(() => { drawSide('back', drawBack); onReady?.(); }, 'book cover, back');
+    afterLoader(() => drawSide('front', drawFront), 'book cover, front', true);
+    afterLoader(() => { drawSide('back', drawBack); onReady?.(); }, 'book cover, back', true);
   });
   return {
     front: { art: sides.front.art.texture, finish: sides.front.finish.texture },

@@ -14,7 +14,7 @@ import Props from './Props.js';
 import LiquidDot from './LiquidDot.js';
 import SkillCoin from './SkillCoin.js';
 import { INTRO, markIntroSeen } from '../../brand/intro.js';
-import { viewHeight } from '../../lib/viewport.js';
+import { viewHeight, onScreenResize } from '../../lib/viewport.js';
 import { pixelRatio } from '../../lib/device.js';
 import { warmGently } from '../gpuWork.js';
 import { adaptiveShapes } from './adaptiveShapes.js';
@@ -161,7 +161,7 @@ export default class WordmarkScene {
   mount() {
     // The page's parallax: drawn again on each step of it, while the word is in view.
     this.stopParallax ??= onParallax(() => { if (this.visible && !this.offstage && !this.suspended) this.render(); });
-    window.addEventListener('resize', this.handleResize);
+    this.stopResize ??= onScreenResize(this.handleResize);
     window.addEventListener('quality', this.handleResize);
     // A context the browser took away and gave back: the baked backdrop is empty, and nothing else would draw (contextRecovery.js).
     this.stopRecovery ??= recoverContext(this.renderer, () => {
@@ -231,6 +231,9 @@ export default class WordmarkScene {
   /** The word's room; `floor`: the top of the copy under it, which the rope's ends hang clear of. */
   setBand(top, bottom, left, right, floor = Infinity) {
     if (!(bottom > top) || !(right > left)) return;
+    const was = this.band;
+    // (Measured again and found where it was: the canvas is not laid out and drawn again for that.)
+    if (was && was.top === top && was.bottom === bottom && was.left === left && was.right === right && was.floor === floor) return;
     this.band = { top, bottom, left, right, floor };
     this.handleResize();
     this.props?.fitRope();
@@ -361,7 +364,7 @@ export default class WordmarkScene {
     this.props.dispose();
     this.skillCoin.dispose();
     this.liquidDot.dispose();
-    window.removeEventListener('resize', this.handleResize);
+    this.stopResize?.();
     window.removeEventListener('quality', this.handleResize);
     this.stopRecovery?.();
     this.stopParallax?.();

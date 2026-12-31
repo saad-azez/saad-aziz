@@ -6,12 +6,9 @@
  * page sets each line's opacity and shift); and the steps round the top of the coin, said as
  * their parts come back in (the page sets each one's fill-opacity).
  *
- * Colour: the brand's roles only (BRAND.md). The ground, the ink, and the accent on the labels.
+ * Colour: the brand's roles only (docs/brand.md). The ground, the ink, and the accent on the labels.
  *
- * WEBFLOW HANDOFF
- * `.process` is a tall section, pulled up over the end of the about's (a negative top margin, the coin's way over and one
- * more); `.process__pin` inside it is Position: Sticky, top 0, height 100vh, hidden until the page's script shows it. The words layer is
- * Position: Fixed, z-index 26 (over the stage's canvas, 25), built by the page's script (an embed: see WEBFLOW.md).
+ * The words layer is over the stage's canvas (z-index 25), and built by the page's script.
  */
 
 /* (Laid over the end of the about's section, the coin's way over from the five years: components/process UNDER. So it

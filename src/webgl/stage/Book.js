@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import { LITE, softwareGL, TEXTURE_CANVAS } from '../../lib/device.js';
-import { hubPoint } from '../lamp/lampGeometry.js';
+import { hubPoint } from './hub.js';
 import {
   PAGE_VERTEX, PAGE_FRAGMENT,
   COVER_VERTEX, COVER_FRAGMENT,
@@ -432,18 +432,6 @@ export function constrainBends(leaves, arc, L, clipped, amount = 1) {
     if (clipped) leaves.forEach((leaf, k) => { if (!leaf.cover) clipped[k] = 1; });
   }
   return true;
-}
-
-/** The least clearance between leaves next to each other round the ring (px), for the proof. */
-export function ringClearance(leaves, arc, L) {
-  const centre = ringCentre(arc, L);
-  leaves.forEach(leaf => outline(leaf, L, centre, leaf.rows));
-  let least = Infinity, pair = null;
-  for (let k = 0; k + 1 < leaves.length; k++) {
-    const c = clearance(leaves[k], leaves[k + 1], centre.rMin).least;
-    if (c < least) { least = c; pair = [k, k + 1]; }
-  }
-  return { least, pair, centre };
 }
 
 /**

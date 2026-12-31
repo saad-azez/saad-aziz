@@ -39,12 +39,6 @@
  *   src/components/hero/Hero.css       the hero
  *   src/components/hero/Rails.css      the drafting rails
  *   src/routes/HeroRoute.css           the page shell
- *
- * WEBFLOW HANDOFF
- * The rules below are the ones that live in Webflow's own global settings, not
- * as classes: fonts go in Project Settings → Fonts, the tokens become Webflow
- * Variables, and the `body` rule is the Body (All Pages) tag selector. See
- * WEBFLOW.md.
  */
 
 *,

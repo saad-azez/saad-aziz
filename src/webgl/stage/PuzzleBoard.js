@@ -11,11 +11,11 @@ import { mix } from '../../lib/math.js';
 /**
  * The process's puzzle (DotStage stepProcess; components/process lays it out, processTransition has the
  * choreography): the coin itself, in nine pieces (puzzle discPieces), each a solid of the coin's own thickness and
- * bevel, in the coin's own material and light (the letters' colours, BRAND.md "figure"), so that put together they are
+ * bevel, in the coin's own material and light (the letters' colours, docs/brand.md "figure"), so that put together they are
  * the coin and the stage can hand one over for the other without a seam showing.
  *
  * The seams' bevels, as they shut (uReveal to 0), are lit more and more as the face is, so the coin reads as one; open,
- * they catch the light as any cut edge does. What is said on it is cut through to the ground behind (BRAND.md
+ * they catch the light as any cut edge does. What is said on it is cut through to the ground behind (docs/brand.md
  * "ground"), so it reads in either scheme: across the face, what the coin says (uWords: coinWords, the stage's one
  * drawing); on each piece's back, what it is, whole, as big as its piece
  * allows. And far pieces sink a little into the ground's colour, never so far that what they say is lost.

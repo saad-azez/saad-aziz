@@ -1,4 +1,4 @@
-import { NOISE } from '../lamp/lampShaders.js';
+import { NOISE } from '../glsl/chunks.js';
 
 /**
  * The book's shaders (webgl/stage/Book.js): paper leaves that bend, plain

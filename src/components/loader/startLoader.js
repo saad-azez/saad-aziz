@@ -13,7 +13,7 @@ import './Loader.css';
  * way off the loader:
  * 1. In a worker, on an OffscreenCanvas: untouched by anything on the main thread.
  *    (The worker is inlined as a blob: a page cannot start a worker from another
- *    domain, which is where the site's files are served from on Webflow.)
+ *    domain, should the site's files ever be served from one.)
  * 2. The same scene on the main thread, where a browser has no OffscreenCanvas, and always in Safari and on an iPhone or
  *    iPad (WEBKIT): there the worker was the slower way (iPhone 12, iOS 27: the first picture after 1 to 1.9 s, against
  *    about .4 on the main thread).

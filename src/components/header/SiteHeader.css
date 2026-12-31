@@ -3,11 +3,8 @@
  * with it. The row keeps the hero's own classes (.hero__top, .hero__mark, .hero__nav: Hero.css). The clock
  * (.site-clock) stays on the screen, in its own layer.
  *
- * WEBFLOW HANDOFF
- * .site-header: Div Block · Position: Absolute · top 0, left 0, right 0 · z-index 22.
- * .site-clock: Div Block · Position: Fixed · top as below, left 0, right 0 · z-index 30: over the stage's canvas (25)
- * and the process (26), so the open clock always covers the 3D scenes; under a page on show (40).
- * No transform on it: the open clock's fixed layers are measured from the screen.
+ * The clock is over the stage's canvas (z-index 25) and the process (26), so the open clock always covers the 3D scenes,
+ * and under a page on show (40). No transform on it: the open clock's fixed layers are measured from the screen.
  */
 
 .site-header {

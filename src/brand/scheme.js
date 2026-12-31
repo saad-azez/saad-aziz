@@ -54,11 +54,6 @@ export function currentScheme() {
   return current ?? resolveScheme();
 }
 
-/** What is deciding the scheme: 'auto' (the sun), or the reader's 'day' / 'night'. */
-export function schemeChoice() {
-  return choice;
-}
-
 /** Apply the scheme for `now` to the document, if it has changed. */
 export function applyScheme(now = Date.now()) {
   const next = resolveScheme(now);

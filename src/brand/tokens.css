@@ -15,10 +15,7 @@
  * stylesheet through `src/brand/palette.js` and re-reads them when the scheme
  * flips, so a change here reaches the shaders and the page in one edit.
  *
- * WEBFLOW: create each colour once as a Variable with two modes, Light and
- * Dark, using the two value sets below. See WEBFLOW.md.
- *
- * See BRAND.md for what each role means and when to reach for it.
+ * See docs/brand.md for what each role means and when to reach for it.
  */
 
 :root {

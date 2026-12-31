@@ -11,9 +11,7 @@
  *
  * The hat it is tossed into is the footer's (Footer.css).
  *
- * WEBFLOW HANDOFF
- * Two columns, one under 900px (the coin first). The coin, the questions, the times and the sending need the site's
- * script and its two functions (api/): it is not a Webflow form.
+ * Two columns, one under 900px (the coin first).
  */
 
 .contact {

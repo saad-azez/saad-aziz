@@ -8,12 +8,6 @@
  * process, turning over to "my process"). The coin itself is drawn by the stage, over the empty spots
  * (.about__spot) it is measured from. Then the process (components/process),
  * and .about-more.
- *
- * WEBFLOW HANDOFF
- * `.about` is a tall section; `.about__pin` inside it is Position: Sticky,
- * top 0, height 100vh, overflow hidden, as the journey's is. The layers are
- * Position: Absolute inside it. The reveal variables need an embed (see
- * WEBFLOW.md, the journey's).
  */
 
 .about {

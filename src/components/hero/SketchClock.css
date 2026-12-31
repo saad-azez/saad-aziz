@@ -5,10 +5,6 @@
  * reveal, the ringing, the hover scale, the hands, the curve of labels, the
  * dwell underline and the portal — is a GSAP tween in the component, so a
  * state is never declared in two places.
- *
- * WEBFLOW HANDOFF
- * The instrument is an embed (inline SVG + script); these classes style the
- * frame around it. See WEBFLOW.md.
  */
 
 /* .hero__clock

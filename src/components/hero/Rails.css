@@ -1,10 +1,5 @@
 /**
  * Rails — the drafting margins down each side of the viewport.
- *
- * WEBFLOW HANDOFF
- * Four classes, no combinators. `.rail--left` / `.rail--right` / `.rail--visible`
- * are combo classes on `.rail`. One property needs an embed: the
- * `repeating-linear-gradient` on `.rail__scale`. See WEBFLOW.md.
  */
 
 /* .rail

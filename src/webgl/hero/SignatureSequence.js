@@ -32,6 +32,11 @@ export default class SignatureSequence {
     this.textures = new Set();
     this.clock = { time: 0 };
     this.dSettings = { ...D_DEFAULTS };
+  }
+
+  /** Everything it draws made, in parts (lib/turns): a generator, yielding between them. */
+  *building() {
+    const { owner } = this;
     const { letters, bodies, renderer } = owner;
     this.widths = letters.map(g => {
       const b = new THREE.Box3().setFromObject(g);
@@ -57,7 +62,9 @@ export default class SignatureSequence {
 
     this.slash = this.outline(SIGNATURE_PATHS.slash, 25, 72, this.slate);
     this.layers[1].add(this.slash);
+    yield;
     this.createFirstAWriting(bodies[1]);
+    yield;
     this.braces = this.outline(SIGNATURE_PATHS.braces, 43, 55, this.sage);
     this.layers[2].add(this.braces);
     this.aWire = new THREE.LineSegments(new THREE.EdgesGeometry(bodies[2].geometry),
@@ -67,6 +74,7 @@ export default class SignatureSequence {
     this.layers[3].add(this.code);
     this.terminal = this.outline(SIGNATURE_PATHS.terminal, 39, 36, this.secondary);
     this.layers[4].add(this.terminal);
+    yield;
 
     // A continuous sculpted S: fuller bowls, a pinched waist and softly
     // closed ends. The changing cross-section avoids the old uniform hose.
@@ -105,6 +113,7 @@ export default class SignatureSequence {
       return geometry;
     };
     const tube = section(144, 40);
+    yield;
     // Controlled studio cards: broad key, narrow return and soft face/floor fill.
     const studio = new THREE.Scene();
     studio.background = new THREE.Color(.025, .018, .022);
@@ -118,6 +127,7 @@ export default class SignatureSequence {
     this.environment = pmrem.fromScene(studio, .025);
     studio.traverse(object => { object.geometry?.dispose(); object.material?.dispose(); });
     pmrem.dispose();
+    yield;
     // Fine longitudinal brushing. Deterministic data keeps refreshes identical.
     const grain = new Uint8Array(256 * 256 * 4);
     let seed = 19;
@@ -172,6 +182,7 @@ export default class SignatureSequence {
     });
     this.paragraph.add(this.caret);
     this.layers[3].add(this.paragraph);
+    yield;
 
     // Blur the actual front-face silhouette behind the untouched D. The body
     // occludes its fill, leaving light around both the outer rim and counter.
@@ -202,7 +213,9 @@ export default class SignatureSequence {
     this.dGlow = new THREE.Mesh(new THREE.PlaneGeometry(width, height), this.dGlowMaterial);
     this.dGlow.position.set((dBox.min.x + dBox.max.x) / 2, (dBox.min.y + dBox.max.y) / 2, -5);
     this.layers[3].add(this.dGlow);
+    yield;
     this.updateGlow();
+    yield;
     this.stars = [0, 1, 2].map(() => {
       const shape = new THREE.Shape();
       for (let k = 0; k < 8; k++) {
@@ -244,6 +257,7 @@ export default class SignatureSequence {
     this.stemBounds = bodies[4].geometry.boundingBox.clone();
     this.flagVertices = this.flag.geometry.attributes.position.array.slice();
     this.layers[4].add(this.flag);
+    yield;
     this.paintPalette();
     this.reset();
     const rate = 180;
@@ -255,6 +269,9 @@ export default class SignatureSequence {
       return letters.map(letter => letter.position.x);
     });
     this.measuring = false;
+    // (Not left as it was measured, for anything drawn meanwhile.)
+    this.reset();
+    yield;
     this.layoutRate = rate;
     this.layoutTrack = raw.map((row, i) => row.map((_, letter) => {
       let total = 0, weight = 0;

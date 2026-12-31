@@ -2,11 +2,12 @@
   "name": "saad-aziz-portfolio",
   "version": "1.0.0",
   "private": true,
-  "description": "Saad Aziz â€” creative technologist and product builder.",
+  "description": "Saad Aziz — creative technologist and product builder.",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "check": "npm run check:liquid-dot && npm run check:leaf && npm run check:props && npm run check:wind && npm run check:book",
     "check:liquid-dot": "node scripts/check-liquid-dot.mjs",
     "check:leaf": "node scripts/check-leaf.mjs",
     "check:props": "node scripts/check-props.mjs",
@@ -16,12 +17,9 @@
     "wordmark": "node scripts/build-wordmark.mjs",
     "loader:glyphs": "node scripts/build-loader-glyphs.mjs",
     "coin:marks": "node scripts/build-coin-marks.mjs",
+    "models": "node scripts/round-models.mjs",
     "font": "python scripts/build-saadi-font.py && node scripts/build-wordmark.mjs",
     "previews": "node scripts/capture-previews.mjs",
-    "check:frames": "node scripts/check-frames.mjs",
-    "snapshot": "node scripts/snapshot-sites.mjs",
-    "demos": "node scripts/serve-demos.mjs",
-    "check:lamp": "node scripts/check-lamp.mjs",
     "check:book": "node scripts/check-book.mjs"
   },
   "dependencies": {

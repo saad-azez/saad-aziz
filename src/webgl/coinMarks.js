@@ -10,6 +10,7 @@ import portrait from '../assets/portrait.jpeg';
 const FILES = import.meta.glob('../assets/logos/coin/*.png', { eager: true, query: '?url', import: 'default' });
 const fileUrl = name => FILES[`../assets/logos/coin/${name}.png`];
 import { afterLoader } from './gpuWork.js';
+import { RESUME_Y } from '../lib/resume.js';
 
 /**
  * The tools the coin turns through in the hero, in the order the hero's copy
@@ -56,7 +57,7 @@ export const ASCII = { ramp: ' .:-=+*xoX#%@', scramble: '01<>/\\|{}[]$&?!;~^', s
  * that leaves it — so the handover between them cannot be seen. Brands with a
  * version for each ground (black-and-white marks) give `dark` (for a dark coin)
  * and `light`; the rest keep one file on either. Sources: svgl.app, GSAP's
- * brand assets (gsap.com/brand), and Spline's own site. See logos/README.md.
+ * brand assets (gsap.com/brand), and Spline's own site. See logos/brand/README.md.
  * The coin uses them as PNGs made from those files (logos/coin, `npm run coin:marks`).
  */
 const MARKS = {
@@ -173,7 +174,10 @@ const once = (make) => {
       // (decode() can turn a loaded image down, on a reload from the cache: drawn from its load event then.)
       image.addEventListener('load', () => image.decode().then(draw, draw), { once: true });
       image.addEventListener('error', finish, { once: true });
-      image.src = portrait;
+      // (Not on the first screen: fetched once the loader has gone, so what is there does not wait for it. Straight away
+      // for a reader put back where they were, who may be looking at it.)
+      if (RESUME_Y != null) image.src = portrait;
+      else afterLoader(() => { image.src = portrait; }, 'portrait', false, true);
     }
     if (ready) (entry.done ? ready() : entry.waiting.add(ready));
     return entry.canvas;
@@ -366,8 +370,7 @@ function paintSeal(context, name) {
 /** The day a seal is struck, as its rim gives it. */
 const SEAL_DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date()).toUpperCase();
 const SEAL = 'Seal:';
-/** The coin's face that is the reader's own seal, for their name (or null for none yet: the coin stays Saad's). */
-export const sealFace = name => (initialsOf(name) ? `${SEAL}${name.trim().replace(/\s+/g, ' ')}` : null);
+
 /**
  * Initials from a name: the first letter of its first word and of its last
  * (one, for a single word), whatever the script, uppercased; '' for none.

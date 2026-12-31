@@ -63,11 +63,6 @@ export function getLenis() {
   return lenis;
 }
 
-/** Whether the page's scroll is already eased: anything scrubbed against it should follow it directly. */
-export function smoothScrolling() {
-  return Boolean(lenis);
-}
-
 export function startSmoothScroll() {
   if (lenis || reducedMotion) return lenis;
   lenis = new Lenis({ lerp: SMOOTHING, wheelMultiplier: 1, smoothWheel: true, syncTouch: false, autoRaf: false, virtualScroll: heard });

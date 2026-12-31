@@ -6,11 +6,7 @@
 /**
  * Journey — the hero and the work on one pinned screen.
  *
- * WEBFLOW HANDOFF
- * `.journey` is a tall section; `.journey__pin` inside it is Position: Sticky,
- * top 0, height 100vh, overflow hidden. The hero and the work frame are both
- * Position: Absolute, inset 0, in that pinned box. `data-phase` on the
- * section controls pointer access; reveal variables control the crossfade.
+ * `data-phase` on the section controls pointer access; reveal variables control the crossfade.
  */
 
 .journey {

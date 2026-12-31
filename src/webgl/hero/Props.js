@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import gsap from 'gsap';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { atOnce, inTurns } from '../../lib/turns.js';
 import { reducedMotion } from '../../brand/motion.js';
 import { WORDMARK } from './wordmark.paths.js';
 import { loadHat, wearHat, dropHat, freeHat } from '../hatModel.js';
@@ -409,7 +410,8 @@ export default class Props {
     // loader is still up: built at the reveal instead, they stalled the rip on a phone (WordmarkScene.prepare).
     let hatDone, ropeDone;
     this.loaded = Promise.all([new Promise(r => { hatDone = r; }), new Promise(r => { ropeDone = r; })]).then(() => {
-      if (!this.disposed && !this.rope && this.ropeSource) this.buildRope();
+      if (this.disposed || this.rope || !this.ropeSource) return undefined;
+      return inTurns(() => this.buildingRope()).done;
     });
     loadHat().then(hat => {
       if (!this.disposed) {
@@ -913,11 +915,20 @@ export default class Props {
     }, 180);
   }
 
-  buildRope() {
+  buildRope() { atOnce(this.buildingRope()); }
+
+  /**
+   * The rope made, in parts (lib/turns): a generator, yielding between them. (Wanted at once meanwhile, by `buildRope`, that one
+   * is the rope, and this one stops.)
+   */
+  *buildingRope() {
+    const was = this.rope, overtaken = () => this.disposed || this.rope !== was;
     this.hang = this.roomToHang();
     const source = this.ropeSource;
     const curve = this.ropeCurve();
     const length = curve.getLength();
+    yield;
+    if (overtaken()) return;
 
     // A table of points and frames along the path, for bending the model onto it.
     const divisions = Math.ceil(length / .25);
@@ -934,6 +945,8 @@ export default class Props {
       return { p, tangent, normal, binormal };
     };
 
+    yield;
+    if (overtaken()) return;
     // The model's pieces: its body, and every hair and brush of fibres.
     const position = source.getAttribute('position'), normal = source.getAttribute('normal');
     const index = source.getIndex();
@@ -962,6 +975,8 @@ export default class Props {
     for (let i = 0; i < count; i++) sizes.set(find(i), (sizes.get(find(i)) || 0) + 1);
     const bodyRoot = [...sizes.entries()].sort((a, b) => b[1] - a[1])[0][0];
 
+    yield;
+    if (overtaken()) return;
     // The copies: the first keeps the model's left end, the last its right end.
     const [XA, XB] = MODEL.seam;
     const scale = R / MODEL.radius;
@@ -976,7 +991,7 @@ export default class Props {
     const v3 = new THREE.Vector3();
     let start = 0, turn = 0;
 
-    windows.forEach(([lo, hi], copy) => {
+    for (const [copy, [lo, hi]] of windows.entries()) {
       const cos = Math.cos(turn), sin = Math.sin(turn);
       const first = copy === 0, last = copy === windows.length - 1;
       const emit = (vx, vy, vz, nx, ny, nz, isHair, pieceId) => {
@@ -1043,7 +1058,9 @@ export default class Props {
       }
       start += (hi - lo) * scale * stretch;
       turn += MODEL.seamTurn;
-    });
+      yield;
+      if (overtaken()) return;
+    }
 
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(out.position, 3));

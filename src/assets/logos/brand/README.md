@@ -26,3 +26,9 @@ coinMarks.js); the other marks stay here for later use.
 
 The logos are the trademarks of their owners, used here to name the tools the
 work was made with.
+
+## The coin's copies (`../coin`)
+
+The coin never draws these files itself. `npm run coin:marks` (scripts/build-coin-marks.mjs) renders each one to
+`coin/<name>.png` (768², the ink centred and filling 62% of the face) and works out `coin/<name>.morph.png` (the
+shape the about's five years melt between). Run it again after adding or changing a mark here.

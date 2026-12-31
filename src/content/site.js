@@ -4,8 +4,6 @@
  * The page is the hero, the work, the about and the contact.
  *
  * Nothing here invents a client, a date, a number or a quote.
- *
- * WEBFLOW: this file is the CMS. Every array below is a collection.
  */
 
 export const PERSON = {
@@ -33,7 +31,6 @@ export const PERSON = {
    */
   hire: [
     { label: 'Fiverr', href: 'https://www.fiverr.com/saadi_i' },
-    { label: 'Upwork', href: '' },
     { label: 'Contra', href: 'https://contra.com/saadaziz' },
   ],
 };
@@ -52,25 +49,8 @@ export const HERO = {
   offer: {
     before: 'I enjoy bringing depth and motion to the web. I model in Blender, create real-time scenes in Three.js or Spline, and ship fast sites in Webflow, Framer or custom code. I’ve worked remotely with a London-based studio, and with clients',
     lead: 'on',
-    words: ['Fiverr.', 'Upwork.', 'Contra.'],
-    label: 'Fiverr, Upwork and Contra.',
-  },
-};
-
-/** The title block under the wordmark (retired from the hero; kept for the set). */
-export const TITLE_BLOCK = {
-  subject: {
-    field: 'Subject',
-    lede: ['The letters above are a ', 'shader', ' I wrote.'],
-    note: 'No model, no image — outlines cut from the type, extruded, and lit by hand in GLSL.',
-  },
-  practice: {
-    field: 'Practice',
-    note: 'Software engineer and freelance creative developer — sites, interfaces, and the 3D inside them, end to end.',
-  },
-  status: {
-    field: 'Status',
-    cta: 'Start a project',
+    words: ['Fiverr.', 'Contra.'],
+    label: 'Fiverr and Contra.',
   },
 };
 
@@ -277,8 +257,8 @@ export const ABOUT = {
         text: 'Where it started: an Angular team, a pile of cross-browser bugs, and my first layouts that behaved on every screen.',
       },
       {
-        id: 'vu', year: '2022', span: 'still studying', where: 'Virtual University', role: 'BS, Software Engineering', place: 'Online', face: 'Custom code',
-        text: 'I started my degree in software engineering and have studied alongside client work ever since. The theory keeps the code honest.',
+        id: 'vu', year: '2022', span: 'finished in 2026', where: 'Virtual University', role: 'BS, Software Engineering', place: 'Online', face: 'Custom code',
+        text: 'I started my degree in software engineering, studied alongside client work, and finished it in 2026. The theory keeps the code honest.',
       },
       {
         id: 'maplin', year: '2022', span: '10 months', where: 'Maplin Studio', role: 'Front-end developer', place: 'London, remote', face: 'React',

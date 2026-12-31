@@ -1,11 +1,7 @@
 /**
  * The lamp — the light switch, out in the margin beyond the right rail.
  *
- * WEBFLOW HANDOFF
- * One div, one inline SVG, one button. `.cord--visible`, `.cord--night` and
- * `.cord--near` are combo classes toggled by script; the swing, the head, the
- * light, its mask, and what the lamp does to the rail's ruled edge are all
- * drawn by code and stay in code. See WEBFLOW.md.
+ * The swing, the head, the light, its mask, and what the lamp does to the rail's ruled edge are drawn by code.
  */
 
 /* .cord

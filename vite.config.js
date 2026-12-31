@@ -69,8 +69,10 @@ const readable = () => {
 
 /**
  * The site's own files are asked for with the page, though they are only run once the loader is on the screen (main.jsx):
- * waiting for it costs no download time. Build only.
+ * waiting for it costs no download time. So too the models the hero wears: found only once the site had started, they were
+ * the last thing the loader waited for. Build only.
  */
+const HERO_MODELS = ['straw_hat.glb', 'rope.glb'];
 const early = () => ({
   name: 'early',
   apply: 'build',
@@ -83,9 +85,16 @@ const early = () => ({
       if (!start) throw new Error('no chunk for src/app/start.jsx to ask for early');
       const scripts = [start.fileName, ...start.imports], styles = new Set(chunks.filter(c => scripts.includes(c.fileName)).flatMap(c => [...(c.viteMetadata?.importedCss ?? [])]));
       const has = file => html.includes(`/${file}"`);
+      const models = HERO_MODELS.map(name => {
+        const file = Object.values(bundle).find(f => f.type === 'asset' && f.names.includes(name));
+        if (!file) throw new Error(`no ${name} to ask for early`);
+        return file.fileName;
+      });
       return [
         ...scripts.filter(f => !has(f)).map(f => ({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, fetchpriority: 'low', href: `/${f}` }, injectTo: 'head' })),
         ...[...styles].filter(f => !has(f)).map(f => ({ tag: 'link', attrs: { rel: 'preload', as: 'style', crossorigin: true, href: `/${f}` }, injectTo: 'head' })),
+        // (After the scripts: they come first.)
+        ...models.map(f => ({ tag: 'link', attrs: { rel: 'preload', as: 'fetch', crossorigin: true, fetchpriority: 'low', href: `/${f}` }, injectTo: 'head' })),
       ];
     },
   },

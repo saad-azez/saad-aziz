@@ -26,8 +26,14 @@ const CAMERA_DISTANCE = 1200;
 /** How far the word can be zoomed out and in. */
 // Extrude once; render during the entrance, then only when the view changes.
 export default class WordmarkScene {
+  /** Empty until `building` has been run through. */
   constructor(canvas) {
     this.canvas = canvas;
+  }
+
+  /** The scene made, in parts (lib/turns): a generator, yielding between them. */
+  *building() {
+    const { canvas } = this;
     this.restTurn = REST_TURN;
     this.palette = brandPalette();
     this.handleResize = this.handleResize.bind(this);
@@ -53,7 +59,8 @@ export default class WordmarkScene {
     this.gap = WORDMARK.capHeight * .018;
     const gap = this.gap;
     let cursor = 0;
-    WORDMARK.letters.forEach(letter => {
+    yield;
+    for (const letter of WORDMARK.letters) {
       const glyph = new THREE.Group();
       glyph.name = letter.char;
       const shapes = this.font.generateShapes(letter.fontChar, WORDMARK.fontSize);
@@ -102,7 +109,8 @@ export default class WordmarkScene {
       cursor += bounds.max.x - bounds.min.x + gap;
       this.word.add(glyph);
       this.letters.push(glyph);
-    });
+      yield;
+    }
     const centre = new THREE.Box3().setFromObject(this.word).getCenter(new THREE.Vector3());
     this.letters.forEach(glyph => glyph.position.sub(centre));
     this.restY = this.letters.map(glyph => glyph.position.y);
@@ -142,11 +150,14 @@ export default class WordmarkScene {
     this.extents = new THREE.Box3().setFromObject(this.word);
     this.liquidDot = new LiquidDot(this);
     this.skillCoin = new SkillCoin(this);
+    yield;
     this.sequence = new SignatureSequence(this);
+    yield* this.sequence.building();
     // The hat and the rope: hidden through the entrance, revealed at rest.
     this.letterDepth = 5;
     this.capHeight = WORDMARK.capHeight;
     this.atRest = false;
+    yield;
     this.props = new Props(this);
     this.stopScheme = onSchemeChange(() => {
       this.palette = brandPalette();

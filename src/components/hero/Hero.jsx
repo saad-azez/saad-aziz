@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { EASE, reducedMotion } from '../../brand/motion.js';
 import { onScreenResize } from '../../lib/viewport.js';
+import { inTurns } from '../../lib/turns.js';
 import WordmarkScene from '../../webgl/hero/WordmarkScene.js';
 import { stage } from '../../webgl/stage/DotStage.js';
 import WordSwap from './WordSwap.jsx';
@@ -15,22 +16,45 @@ export default function Hero({ reveal, animateText, onReady }) {
   const wordRef = useRef(null);
   const readyRef = useRef(onReady);
   readyRef.current = onReady;
+  // The word's room and whether it is out, for the scene to take up once it is made.
+  const measureRef = useRef(null);
+  const revealRef = useRef(reveal);
+  revealRef.current = reveal;
+  const [, setFailure] = useState(null);
 
   useEffect(() => {
     const scene = new WordmarkScene(canvasRef.current);
-    sceneRef.current = scene;
+    let made = false;
     // Once the entrance has settled, the stage may borrow the dot of the i.
     scene.onRest = () => stage.heroAtRest();
-    stage.attachHero(scene);
-    scene.setVisible(false);
-    scene.mount();
     // Ready once what the first screen draws is on the GPU, so none of it is compiled during the rip. (Never held
     // for long: a slow or failed model download only means it is compiled when it first appears.)
     let told = false;
     const ready = () => { if (!told) { told = true; readyRef.current?.(); } };
-    scene.prepare().then(ready, ready);
-    const cap = setTimeout(ready, 6000);
-    return () => { clearTimeout(cap); sceneRef.current = null; stage.attachHero(null); scene.dispose(); };
+    let cap = 0;
+    // Made a turn at a time, behind the loader and after the stage (lib/turns), which it is then given to.
+    const making = inTurns(function* make() {
+      yield* scene.building();
+      made = true;
+      sceneRef.current = scene;
+      stage.attachHero(scene);
+      scene.setVisible(false);
+      scene.mount();
+      measureRef.current?.();
+      if (revealRef.current) scene.setVisible(true);
+      cap = setTimeout(ready, 6000);
+      scene.prepare().then(ready, ready);
+    });
+    // (Not to be made at all, with no WebGL: the site says so itself: App, SiteBoundary.)
+    making.done.catch(error => setFailure(() => { throw error; }));
+    return () => {
+      making.cancel();
+      clearTimeout(cap);
+      sceneRef.current = null;
+      if (!made) { scene.renderer?.dispose(); return; }
+      stage.attachHero(null);
+      scene.dispose();
+    };
   }, []);
 
   useEffect(() => {
@@ -48,6 +72,7 @@ export default function Hero({ reveal, animateText, onReady }) {
       if (box) sceneRef.current?.setBand(box.top - top, box.bottom - top,
         left?.right ?? 0, right?.left ?? innerWidth, floor - top);
     };
+    measureRef.current = measure;
     measure();
     const observer = new ResizeObserver(measure);
     if (wordRef.current) observer.observe(wordRef.current);

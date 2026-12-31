@@ -1,110 +1,60 @@
-# Saad Aziz — portfolio
+# Saad Aziz: portfolio
 
-**Current state: the hero alone, one screen, to Saad's own layout.** The time
-in Islamabad, centred on a hairline at the top. SAADi in the middle — cut in 3D
-from Aminute. A hairline, and three columns under it: the bio on the left, the
-tools and a scroll cue in the middle, "Currently" on the right. Two faces:
-Vector-traced reference outlines for the 3D signature, DM Serif Display for the hero headline, and self-hosted Manrope for supporting copy. Porcelain, ink, and muted wine form the palette.
+My portfolio: an interactive 3D site, designed, modelled and coded by me. **[saad-aziz.vercel.app](https://saad-aziz.vercel.app/)**
 
-`npm run wordmark` cuts the 3D word from Aminute (`WORDMARK_FONT` and
-`WORDMARK` override the face and the word).
+[![The home page](public/preview.jpg)](https://saad-aziz.vercel.app/)
 
-Everything the hero says lives in `HERO` in `src/content/site.js`. The
-sections below the hero (work, about, contact) have been removed and will be
-rebuilt to a new brief; `src/routes/HeroRoute.jsx` renders only the hero.
+- The name on the first screen is a typeface drawn for this site, cut in 3D. The dot of its "i" is a coin, which leads the
+  reader through the work, the about and the contact.
+- It is day or night on the page as it is in Islamabad, until you pull the lamp's cord.
+- The loader is drawn in its own thread where the browser allows it, so nothing the page does while loading makes it stutter.
 
-## The contact: bookings and messages
+## Built with
 
-Calls are booked in Calendly itself, opened over the page (`src/components/contact/Calendar.jsx`): no key is needed, and
-which call it is is `CONTACT.call.link` in `src/content/site.js`. What was written in the form is emailed through a
-function Vercel runs (`api/send.js`). It needs a key, set in Vercel under Project > Settings > Environment Variables (then
-redeploy). Never put it in the code.
+Three.js and GLSL, React, GSAP, Lenis and Vite. Hosted on Vercel.
+
+## Run it
+
+```sh
+npm install
+npm run dev      # http://localhost:5173
+npm run build    # the production build, in dist/
+npm run check    # the checks of the 3D geometry and motion
+```
+
+## Where things are
+
+| Folder | What is in it |
+| --- | --- |
+| [`src/content/`](src/content) | Every word on the site, in `site.js` |
+| [`src/components/`](src/components) | The page's sections and controls, each with its own styles |
+| [`src/webgl/`](src/webgl) | The 3D: the hero, the stage (coin, book, ring), the shaders |
+| [`src/brand/`](src/brand) | Colours, type and spacing; day and night |
+| [`src/lib/`](src/lib) | Scroll, device, performance and other helpers |
+| [`api/`](api) | The function that emails the contact form |
+| [`scripts/`](scripts) | Tools that make the assets, and the checks |
+| [`docs/`](docs) | [The brand](docs/brand.md) and [the typeface](docs/saadi-font.md) |
+
+## The contact form
+
+Calls are booked in Calendly, opened over the page. Messages are emailed by `api/send.js` through
+[Resend](https://resend.com). It reads these from the environment (in Vercel, or `.env.local`, which is not committed):
 
 | Variable | What it is |
 | --- | --- |
-| `RESEND_API_KEY` | A Resend API key (resend.com, free), for the email to Saad. |
-| `CONTACT_TO` | Optional. Where the email goes; by default the address in `PERSON.email`. Until a domain is verified in Resend it must be the Resend account's own address. |
-| `CONTACT_FROM` | Optional. The sender, once a domain is verified in Resend. |
+| `RESEND_API_KEY` | The Resend API key |
+| `CONTACT_TO` | Optional: where messages go. By default, the address in `src/content/site.js` |
+| `CONTACT_FROM` | Optional: the sender, once a domain is verified in Resend |
 
-To try it locally, put the same variables in `.env.local` (it is not committed). Without them, the dev server only says
-the message went. The calendar is always the real one: **a time picked and confirmed there books a real call.**
+Without a key, the development server only reports that the message went. The calendar is always the real one.
 
----
+## Making the assets
 
-*The drawing-set version, kept for when the hero is accepted:*
-
-A one-page portfolio built as an engineering drawing set. The first sheet is a
-static Three.js wordmark in the original Aminute lettering, ruled in by three
-drafting margins and closed by a title block; the sheets below it — work,
-about, contact — share one head, one type scale and one set of tables, so the
-page reads as a single document rather than a stack of bands.
-
-**Everything the site says lives in one file: `src/content/site.js`.** Anything
-there in `[square brackets]` is a placeholder and renders as one (muted, with a
-dashed underline). Nothing in the file invents a client, a date, a number or a
-quote — those gaps are yours to fill before launch. Search it for `[`.
-
-## The hero
-The centred, bevelled 3D text enters and then rests, ruled in on all four sides: two
-drafting rails down the sides, a head rail across the top that they hang from,
-and the title block's own rule along the bottom.
-
-The page is an engineering drawing, so the bottom of it is a **title block** —
-the ruled table of lettered fields that closes any drawing. Field A is the
-subject, and it names the object above so a reader can check it by looking up.
-Field B is the practice. Field C is the status and the single call to action.
-The head rail numbers the sections 01–03 and the block letters its fields A–C,
-so the sheet is indexed on both axes. The block folds as the sheet narrows —
-three columns, then two rows, then one field per row — and nothing is dropped. The head rail is the navigation: a ruler with the name as its zero,
-the sections as numbered graduations, the Islamabad clock at the far end, and one
-verdigris bead that rides the bottom edge to whichever station the pointer is
-over and settles back on the current section's tick. The loader displays a centred 2D smile
-traced from the supplied reference and a percentage counter while the page
-becomes ready. The smile and Luffy's stitched cheek scar draw in plain ink with
-the loading percentage, without highlighting. The scar follows the supplied
-`images.jpg` reference, on the viewer's right, spaced above and outward from
-the grin using the relaxed face's proportions.
-
-At 100%, the mouth corners gently stretch and settle with the teeth together.
-The grin stays straight and closed throughout, with both rows of creases
-attached to the teeth. A tall glint in the site's original ink-and-paper colors
-on the right-hand teeth follows the supplied `50402111-256-k22998.jpg` reference. It
-twinkles twice, then expands into a star-shaped opening onto the hero.
-The smile stays at its original size and is cleared by that same opening.
-The simplified drawing has no tongue, mouth fill, or rotation.
-Reduced motion uses a short fade. The loader has no dot or other 3D object.
-
-The star no longer opens a clean window: it goes through the sheet. Its four points run as tear lines to the
-edges of the screen, and the paper tears open along a single fine ink outline, onto the live page underneath. All of it is
-drawn in its own thread (`src/components/loader/`), so nothing the page does while it loads can make it stutter.
-
-The plain word is already still when the star reveals it. After the loader
-clears, D switches to `</>`, the first A becomes a slash that tucks behind S,
-the second A becomes `{}`, and i becomes `>_`. S changes to a rounded brushed-metal
-3D form, then polished wine; that second change coincides with the first A
-returning and D switching to three text lines with a moving caret. A wireframe
-dissolve restores S while the first A takes a serif form and the terminal
-unfurls into a pirate flag. D returns with a halo and three bevelled stars
-that emerge and retreat behind it. The A returns, the flag folds into the
-i-stem, and only the coin dot pops up and settles. There is no word lift or
-letter entrance stagger. Final gaps are 2.2% of cap height; the visible symbol outlines
-pack to the same tight gap throughout. Colors follow the brand palette. Reduced motion shows the resting word immediately.
-See [the sequence timing](docs/signature-sequence.md) for the reference mapping.
-
-Once the loader completes, the head rail draws in from its zero and its labels
-rise as it passes under them. The title block is made in the order a drawing
-is: its top rule draws across, its dividers rule down from that rule, the
-subject rises line by line out of its own mask, and only then do the field
-names and their values fill in. This stagger uses the loader's completion
-callback and the existing GSAP arrival curve. Text transforms do not change
-the hero's layout or wordmark position. Reduced motion uses a simultaneous fade.
-
-- `npm run dev` starts the local preview.
-- `npm run build` creates the production build.
-- `npm run wordmark` cuts the wordmark's outlines — SAADi in Aminute by default;
-  `WORDMARK_FONT` and `WORDMARK` override the face and the word.
-
-The scene renders during the entrance, then only on mount, resize and colour-scheme changes.
-
-
-The live page is the loader and hero only. Contact links use `saad.azieiz@gmail.com`. The signature has a traced high-contrast serif base, a sculpted variable-width S, pearl and rose-metal material studies, a directional wireframe dissolve, and smoothly packed horizontal substitutions. Playback takes 3.69 seconds after the loader aperture; replay starts immediately. Reduced-motion visitors see the resting word. No runtime dependencies were added.
+| Command | What it makes |
+| --- | --- |
+| `npm run font` | The SAADi typeface, and its outlines for the 3D word (needs Python and fontTools) |
+| `npm run wordmark` | The outlines alone, from the typeface |
+| `npm run coin:marks` | The coin's faces, from the logos in `src/assets/logos/brand` |
+| `npm run loader:glyphs` | The loader's numerals |
+| `npm run models` | Smaller 3D model files |
+| `npm run previews` | The tall pictures of each project |

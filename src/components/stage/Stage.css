@@ -1,10 +1,8 @@
 /**
  * Stage — the fixed canvas the coin and the rope scrollbar are drawn on.
  *
- * WEBFLOW HANDOFF
- * Div Block (a canvas embed) · Position: Fixed · inset 0 · z-index 25, over the
- * rails (20) and the lamp (21): the dot rests on the rail's edge, so it has to
- * be drawn over it. Pointer events off: the page underneath stays clickable.
+ * Over the rails (z-index 20) and the lamp (21): the dot rests on the rail's edge, so it has to be drawn over it.
+ * Pointer events off: the page underneath stays clickable.
  */
 .stage {
   position: fixed;

@@ -29,9 +29,7 @@ const CANVAS = TEXTURE_CANVAS;
  */
 
 const INK = '#1d1418';
-const CREAM = '#f4ecdf';
 const WINE = '#733d49';
-const GOLD = '#c9a15a';
 const TOOLS = { Blender: blender, 'Three.js': three, Webflow: webflow, GSAP: gsap, Figma: figma, Spline: spline };
 
 const font = (name, fallback) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;

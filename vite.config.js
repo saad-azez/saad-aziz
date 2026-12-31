@@ -119,8 +119,8 @@ export default defineConfig({
   plugins: [react(), functions(), unflashed(), readable(), early(), styled()],
   build: {
     rollupOptions: {
-      // (The site, and the privacy page, which is a plain page of its own: /privacy/.)
-      input: ['index.html', 'privacy/index.html'],
+      // (The site, and the pages of their own: /privacy/, a plain one, and /2027/, the New Year's greeting.)
+      input: ['index.html', 'privacy/index.html', '2027/index.html'],
       output: {
         manualChunks(id) {
           const m = id.match(/node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?((?:@[^/]+\/)?[^/]+)/);

@@ -12,7 +12,7 @@ import { Puzzle } from './PuzzleBoard.js';
 import { processTransition, wordTurn } from './processTransition.js';
 import { coinWords, loadWordsFace, MINE, YOURS } from './coinWords.js';
 import { moreTransition, MORE, JOIN, joinTransition } from './moreTransition.js';
-import { coinTransition, splitAt, ROW, FLIGHT, CENTRE, STICK } from './coinTransition.js';
+import { coinTransition, splitAt, ROW, FLIGHT } from './coinTransition.js';
 import { aboutTransition, aboutFaces, LINE, ABOUT_SCROLL, WHEEL } from './aboutTransition.js';
 import { markCanvas, morphField, MORPH, isDark, hasMark, COIN_SKILLS, MONOGRAM, PORTRAIT, MESH, ASCII, portraitPhoto, asciiAtlas, PORTRAIT_PLAIN, PORTRAIT_MASK } from '../coinMarks.js';
 import { startTour, stepTour, endTour, tourShown, tourFooting, stationAt, HIGH_TIME, TOSS } from './ropeTour.js';
@@ -585,7 +585,8 @@ class DotStage {
 
   get mounted() { return Boolean(this.renderer); }
 
-  mount(canvas) {
+  /** Put up in parts (lib/turns): a generator, yielding between them. Returns whether there is a stage. */
+  *mounting(canvas) {
     if (this.renderer) return true;
     try {
       // (The stencil: which sticker of a pile a pixel belongs to, journal/Stickers.)
@@ -594,6 +595,8 @@ class DotStage {
     } catch {
       return false;
     }
+    // (Until it is all there, what the page measures is only kept: taken up at the end.)
+    this.building = true;
     this.palette = brandPalette();
     this.renderer.setPixelRatio(DPR());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -607,20 +610,26 @@ class DotStage {
     this.solid = createSolidMaterial(this.palette);
     this.puzzle = new Puzzle();
     this.puzzle.paint(this.palette);
+    yield;
     this.makeCoin();
+    yield;
     this.band = new Band(this.coinScene);
     this.band.paint(this.palette);
+    yield;
     this.medal = new Medal(this.coinScene);
     this.medal.paint(this.palette);
+    yield;
     this.makeRow();
     this.warm(this.coinScene, this.coin);
     afterLoader(() => this.warm(this.coinScene, this.band?.group), 'ring shaders');
+    yield;
     // The book, its covers plain.
     // The book: its covers the journal (written on, with stickers to peel), drawn again once its fonts and pictures are in.
     const onChange = () => { this.renderUntil = performance.now() + 100; };
     const onPicture = () => { onChange(); this.uploadAhead(); };
     this.book = new Book(this.palette, { colours: coverColours(), art: makeJournalCovers(onPicture), stickers: options => new Stickers({ ...options, list: JOURNAL.stickers, onPicture }), onChange });
     this.workScene.add(this.book.group);
+    yield;
     this.ropebar = new RopeScrollbar(this);
     this.stopScheme = onSchemeChange(() => {
       this.palette = brandPalette();
@@ -645,6 +654,7 @@ class DotStage {
       this.renderUntil = performance.now() + 200;
     });
     this.handleResize();
+    this.building = false;
     if (this.work) this.setWork(this.work);
     if (this.about) this.setAbout(this.about);
     if (this.contact) this.setContact(this.contact);
@@ -654,6 +664,8 @@ class DotStage {
 
   unmount() {
     if (!this.renderer) return;
+    // (Taken down before it was all up: only its canvas is anyone else's.)
+    if (this.building) { this.building = false; this.renderer.dispose(); this.renderer = null; return; }
     gsap.ticker.remove(this.tick);
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('quality', this.handleResize);
@@ -739,7 +751,7 @@ class DotStage {
     // section, which lies over the hero (workLanding).
     setSectionLanding('work', work ? () => this.workLanding() : null);
     this.transitionKey = null;
-    if (!this.renderer) return;
+    if (!this.renderer || this.building) return;
     COIN_SKILLS.forEach(skill => this.maskFor(skill));
     work.projects.forEach((project, i) => this.projectTools(i).forEach(tool => this.maskFor(tool)));
     this.book.setProjects(work.projects);
@@ -762,7 +774,7 @@ class DotStage {
     this.about = about;
     setSectionLanding('about', about ? () => this.about?.top ?? null : null);
     this.aboutKey = null;
-    if (!this.renderer || !about) return;
+    if (!this.renderer || this.building || !about) return;
     // What is engraved round the ring the coin becomes, after the process (stepBand).
     if (about.more && this.band && this.band.lines !== about.more.engraving) this.band.engrave(about.more.engraving);
     // The ring of glass round it on the card (on every screen).
@@ -2499,7 +2511,7 @@ class DotStage {
     this.stillOn = undefined;
     this.dropStill();
     this.renderUntil = performance.now() + 100;
-    if (contact && this.medal) afterLoader(() => this.engraveMedal(), 'medal');
+    if (contact && this.medal && !this.building) afterLoader(() => this.engraveMedal(), 'medal');
   }
 
   engraveMedal() {

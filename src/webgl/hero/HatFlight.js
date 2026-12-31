@@ -32,7 +32,7 @@ export const HAT_SEATS = [
   { position: [-7, 32, 0], rotation: [.16, 0, 0], contact: [-7, 34.5, 0], ways: [[4.35, .03], [3.7, 0], [3.95, -.05], [4.7, -.03]] },
 ];
 
-const TURN = Math.PI * 2, X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+const TURN = Math.PI * 2, Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 /**
  * A flight, in seconds: rocked on its letter as the wind gets under it (`catch`), then up, over and down (`air`, and
  * `each` for every letter further than the next), and the rocking it comes to rest with (`settle`).

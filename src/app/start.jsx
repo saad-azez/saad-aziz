@@ -1,3 +1,4 @@
+import { startTransition } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import { startSmoothScroll } from '../lib/smoothScroll.js';
@@ -17,5 +18,7 @@ export function start(loader) {
   followHand();
   // Once the opening has settled (gpuWork.js waits as long), the canvases' resolution follows the frame rate.
   window.addEventListener('loader:done', () => setTimeout(watchFrameBudget, 4000), { once: true });
-  createRoot(document.getElementById('root')).render(<App loader={loader} />);
+  // (As a transition: React works the page out in short turns too, not all in one.)
+  const root = createRoot(document.getElementById('root'));
+  startTransition(() => root.render(<App loader={loader} />));
 }

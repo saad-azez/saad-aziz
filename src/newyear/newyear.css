@@ -1,0 +1,12 @@
+/** The New Year's greeting (2027/index.html): one object on the plain ground, in the lab's frame
+ * (src/lab/frame). Always by day. */
+@import '../styles/global.css';
+
+/* (The band of the hat, as on the privacy page.) */
+:root { --ribbon: #a3183a; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+html { background: var(--ground); }
+body::before { display: none; }
+.year { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: manipulation; }
+.year__flat { position: fixed; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; font: 400 clamp(44px, 10vw, 120px)/1.05 var(--font-editorial); text-align: center; }
+.year__flat[hidden] { display: none; }

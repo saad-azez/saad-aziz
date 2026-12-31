@@ -31,6 +31,7 @@ npm run check    # the checks of the 3D geometry and motion
 | [`src/webgl/`](src/webgl) | The 3D: the hero, the stage (coin, book, ring), the shaders |
 | [`src/brand/`](src/brand) | Colours, type and spacing; day and night |
 | [`src/lib/`](src/lib) | Scroll, device, performance and other helpers |
+| [`labs/`](labs) | Small 3D pieces on pages of their own: [New Year 2027](https://saad-aziz.vercel.app/labs/2027/) |
 | [`api/`](api) | The function that emails the contact form |
 | [`scripts/`](scripts) | Tools that make the assets, and the checks |
 | [`docs/`](docs) | [The brand](docs/brand.md) and [the typeface](docs/saadi-font.md) |
